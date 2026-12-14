@@ -1,24 +1,27 @@
-version: '3.8'
-
+# Backend + Postgres only. The frontend lives at the repo root and is run
+# separately (see the root compose / frontend README).
+# Secrets come from your shell environment or a local .env file next to this
+# compose file; nothing secret is hardcoded here.
 services:
   postgres:
     image: postgres:16-alpine
     container_name: delala-postgres-go
     environment:
-      POSTGRES_DB: delala
-      POSTGRES_USER: delala_user
-      POSTGRES_PASSWORD: delala_password
+      POSTGRES_DB: ${DATABASE_NAME:-delala}
+      POSTGRES_USER: ${DATABASE_USER:-delala_user}
+      POSTGRES_PASSWORD: ${DATABASE_PASSWORD:?DATABASE_PASSWORD must be set}
     volumes:
       - postgres_data:/var/lib/postgresql/data
     ports:
       - "5437:5432"
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U delala_user -d delala"]
+      test: ["CMD-SHELL", "pg_isready -U ${DATABASE_USER:-delala_user} -d ${DATABASE_NAME:-delala}"]
       interval: 5s
       timeout: 5s
       retries: 5
     networks:
       - delala-network
+    restart: unless-stopped
 
   backend:
     build:
@@ -26,23 +29,41 @@ services:
       dockerfile: Dockerfile
     container_name: delala-backend-go
     environment:
-      - DATABASE_HOST=postgres
-      - DATABASE_PORT=5432
-      - DATABASE_NAME=delala
-      - DATABASE_USER=delala_user
-      - DATABASE_PASSWORD=delala_password
-      - DATABASE_POOL_SIZE=10
-      - JWT_SECRET=${JWT_SECRET:-your-super-secret-jwt-key-change-in-production}
-      - JWT_ACCESS_TOKEN_EXPIRY_MINUTES=15
-      - JWT_REFRESH_TOKEN_EXPIRY_DAYS=7
-      - CLOUDINARY_CLOUD_NAME=${CLOUDINARY_CLOUD_NAME:-}
-      - CLOUDINARY_API_KEY=${CLOUDINARY_API_KEY:-}
-      - CLOUDINARY_API_SECRET=${CLOUDINARY_API_SECRET:-}
-      - SERVER_HOST=0.0.0.0
-      - SERVER_PORT=8080
-      - FRONTEND_URL=http://localhost:3000
+      APP_ENV: ${APP_ENV:-development}
+      DATABASE_HOST: postgres
+      DATABASE_PORT: "5432"
+      DATABASE_NAME: ${DATABASE_NAME:-delala}
+      DATABASE_USER: ${DATABASE_USER:-delala_user}
+      DATABASE_PASSWORD: ${DATABASE_PASSWORD:?DATABASE_PASSWORD must be set}
+      DATABASE_SSL_MODE: ${DATABASE_SSL_MODE:-disable}
+      DATABASE_POOL_SIZE: ${DATABASE_POOL_SIZE:-10}
+      JWT_SECRET: ${JWT_SECRET:?JWT_SECRET must be set}
+      JWT_ACCESS_TOKEN_EXPIRY_MINUTES: ${JWT_ACCESS_TOKEN_EXPIRY_MINUTES:-15}
+      JWT_REFRESH_TOKEN_EXPIRY_DAYS: ${JWT_REFRESH_TOKEN_EXPIRY_DAYS:-7}
+      FRONTEND_URL: ${FRONTEND_URL:-http://localhost:3000}
+      SERVER_HOST: 0.0.0.0
+      SERVER_PORT: "8080"
+      UPLOAD_DIR: /app/uploads
+      PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:-}
+      CLOUDINARY_CLOUD_NAME: ${CLOUDINARY_CLOUD_NAME:-}
+      CLOUDINARY_API_KEY: ${CLOUDINARY_API_KEY:-}
+      CLOUDINARY_API_SECRET: ${CLOUDINARY_API_SECRET:-}
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASS: ${SMTP_PASS:-}
+      SMTP_FROM: ${SMTP_FROM:-}
+      BROKER_DEFAULT_PHONE: ${BROKER_DEFAULT_PHONE:-}
+      BROKER_DEFAULT_WHATSAPP: ${BROKER_DEFAULT_WHATSAPP:-}
+      BROKER_DEFAULT_FULL_NAME: ${BROKER_DEFAULT_FULL_NAME:-Delala Support}
+      ADMIN_PHONE: ${ADMIN_PHONE:-}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
+      ADMIN_FULL_NAME: ${ADMIN_FULL_NAME:-Super Admin}
+      ADMIN_EMAIL: ${ADMIN_EMAIL:-}
     ports:
       - "8080:8080"
+    volumes:
+      - uploads_data:/app/uploads
     depends_on:
       postgres:
         condition: service_healthy
@@ -50,25 +71,9 @@ services:
       - delala-network
     restart: unless-stopped
 
-  frontend:
-    image: node:20-alpine
-    container_name: delala-frontend
-    working_dir: /app
-    volumes:
-      - ../frontend:/app
-      - /app/node_modules
-    ports:
-      - "3000:3000"
-    environment:
-      - NEXT_PUBLIC_API_URL=http://localhost:8080
-    command: sh -c "npm install && npm run dev"
-    depends_on:
-      - backend
-    networks:
-      - delala-network
-
 volumes:
   postgres_data:
+  uploads_data:
 
 networks:
   delala-network:

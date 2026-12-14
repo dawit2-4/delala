@@ -36,7 +36,7 @@ func TestPropertyService_Create(t *testing.T) {
 	}
 	userRepo.Save(context.Background(), broker)
 
-	propertyService := NewPropertyService(propertyRepo, mediaRepo, userRepo, nil, auditLogRepo)
+	propertyService := NewPropertyService(propertyRepo, mediaRepo, NewMockPropertyViewRepository(), userRepo, NewMockMediaStorage(), auditLogRepo)
 
 	ctx := context.Background()
 	req := dtos.CreatePropertyRequest{
@@ -91,7 +91,7 @@ func TestPropertyService_Create_UnauthorizedBroker(t *testing.T) {
 	}
 	userRepo.Save(context.Background(), customer)
 
-	propertyService := NewPropertyService(propertyRepo, mediaRepo, userRepo, nil, auditLogRepo)
+	propertyService := NewPropertyService(propertyRepo, mediaRepo, NewMockPropertyViewRepository(), userRepo, NewMockMediaStorage(), auditLogRepo)
 
 	ctx := context.Background()
 	req := dtos.CreatePropertyRequest{
@@ -163,10 +163,10 @@ func TestPropertyService_GetByID(t *testing.T) {
 	}
 	mediaRepo.Save(context.Background(), media)
 
-	propertyService := NewPropertyService(propertyRepo, mediaRepo, userRepo, nil, auditLogRepo)
+	propertyService := NewPropertyService(propertyRepo, mediaRepo, NewMockPropertyViewRepository(), userRepo, NewMockMediaStorage(), auditLogRepo)
 
 	ctx := context.Background()
-	result, err := propertyService.GetByID(ctx, propertyID)
+	result, err := propertyService.GetByID(ctx, propertyID, nil, "")
 
 	require.NoError(t, err)
 	require.NotNil(t, result)
@@ -209,14 +209,14 @@ func TestPropertyService_Update(t *testing.T) {
 	}
 	propertyRepo.Save(context.Background(), property)
 
-	propertyService := NewPropertyService(propertyRepo, mediaRepo, userRepo, nil, auditLogRepo)
+	propertyService := NewPropertyService(propertyRepo, mediaRepo, NewMockPropertyViewRepository(), userRepo, NewMockMediaStorage(), auditLogRepo)
 
 	ctx := context.Background()
 	req := dtos.UpdatePropertyRequest{
-		Title:        StringPtr("New Title"),
-		Description:  StringPtr("New description"),
-		PriceEtb:     Int64Ptr(4000000),
-		IsFeatured:   BoolPtr(true),
+		Title:       StringPtr("New Title"),
+		Description: StringPtr("New description"),
+		PriceEtb:    Int64Ptr(4000000),
+		IsFeatured:  BoolPtr(true),
 	}
 
 	result, err := propertyService.Update(ctx, propertyID, brokerID, req)
@@ -226,7 +226,7 @@ func TestPropertyService_Update(t *testing.T) {
 	assert.Equal(t, "New Title", result.Property.Title)
 	assert.Equal(t, "New description", result.Property.Description)
 	assert.Equal(t, valueobjects.MoneyFromETB(4000000), result.Property.PriceEtb)
-	assert.True(t, result.Property.IsFeatured)
+	assert.False(t, result.Property.IsFeatured) // featuring is admin-only; broker input ignored
 }
 
 // TestPropertyService_Update_Unauthorized tests updating property by non-owner
@@ -263,7 +263,7 @@ func TestPropertyService_Update_Unauthorized(t *testing.T) {
 	}
 	propertyRepo.Save(context.Background(), property)
 
-	propertyService := NewPropertyService(propertyRepo, mediaRepo, userRepo, nil, auditLogRepo)
+	propertyService := NewPropertyService(propertyRepo, mediaRepo, NewMockPropertyViewRepository(), userRepo, NewMockMediaStorage(), auditLogRepo)
 
 	ctx := context.Background()
 	req := dtos.UpdatePropertyRequest{
@@ -273,7 +273,7 @@ func TestPropertyService_Update_Unauthorized(t *testing.T) {
 	_, err := propertyService.Update(ctx, propertyID, brokerID2, req)
 
 	require.Error(t, err)
-	assert.Contains(t, err.Error(), "you can only update your own properties")
+	assert.Contains(t, err.Error(), "you can only manage your own properties")
 }
 
 // TestPropertyService_Delete tests deleting a property
@@ -309,17 +309,17 @@ func TestPropertyService_Delete(t *testing.T) {
 	}
 	propertyRepo.Save(context.Background(), property)
 
-	propertyService := NewPropertyService(propertyRepo, mediaRepo, userRepo, nil, auditLogRepo)
+	propertyService := NewPropertyService(propertyRepo, mediaRepo, NewMockPropertyViewRepository(), userRepo, NewMockMediaStorage(), auditLogRepo)
 
 	ctx := context.Background()
 	err := propertyService.DeleteByID(ctx, propertyID, brokerID)
 
 	require.NoError(t, err)
 
-	// Verify property is deleted
-	_, err = propertyRepo.FindByID(ctx, propertyID)
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), "not found")
+	// Verify property is deleted (repository convention: nil, nil)
+	deleted, err := propertyRepo.FindByID(ctx, propertyID)
+	require.NoError(t, err)
+	assert.Nil(t, deleted)
 }
 
 // TestPropertyService_GetFeatured tests getting featured properties
@@ -378,7 +378,7 @@ func TestPropertyService_GetFeatured(t *testing.T) {
 	propertyRepo.Save(context.Background(), featuredProp)
 	propertyRepo.Save(context.Background(), nonFeaturedProp)
 
-	propertyService := NewPropertyService(propertyRepo, mediaRepo, userRepo, nil, auditLogRepo)
+	propertyService := NewPropertyService(propertyRepo, mediaRepo, NewMockPropertyViewRepository(), userRepo, NewMockMediaStorage(), auditLogRepo)
 
 	ctx := context.Background()
 	result, err := propertyService.GetFeatured(ctx, 10)

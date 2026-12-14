@@ -3,15 +3,15 @@ package errors
 import "errors"
 
 var (
-	ErrValidation       = errors.New("validation error")
-	ErrNotFound         = errors.New("not found")
-	ErrUnauthorized     = errors.New("unauthorized")
-	ErrForbidden        = errors.New("forbidden")
-	ErrConflict         = errors.New("conflict")
-	ErrBusinessRule     = errors.New("business rule violation")
-	ErrDatabase         = errors.New("database error")
-	ErrExternalService  = errors.New("external service error")
-	ErrAuthentication   = errors.New("authentication failed")
+	ErrValidation      = errors.New("validation error")
+	ErrNotFound        = errors.New("not found")
+	ErrUnauthorized    = errors.New("unauthorized")
+	ErrForbidden       = errors.New("forbidden")
+	ErrConflict        = errors.New("conflict")
+	ErrBusinessRule    = errors.New("business rule violation")
+	ErrDatabase        = errors.New("database error")
+	ErrExternalService = errors.New("external service error")
+	ErrAuthentication  = errors.New("authentication failed")
 )
 
 type DomainError struct {

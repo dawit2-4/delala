@@ -36,6 +36,29 @@ func (r *PropertyMediaRepository) FindByPropertyID(ctx context.Context, property
 	return r.scanPropertyMedias(rows)
 }
 
+func (r *PropertyMediaRepository) FindByPropertyIDs(ctx context.Context, propertyIDs []uuid.UUID) (map[uuid.UUID][]*entities.PropertyMedia, error) {
+	result := make(map[uuid.UUID][]*entities.PropertyMedia, len(propertyIDs))
+	if len(propertyIDs) == 0 {
+		return result, nil
+	}
+	rows, err := r.pool.Query(ctx, `
+		SELECT id, property_id, media_type, media_url, thumbnail_url, display_order, created_at
+		FROM property_media WHERE property_id = ANY($1)
+		ORDER BY property_id, display_order, created_at`, propertyIDs)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	medias, err := r.scanPropertyMedias(rows)
+	if err != nil {
+		return nil, err
+	}
+	for _, media := range medias {
+		result[media.PropertyID] = append(result[media.PropertyID], media)
+	}
+	return result, nil
+}
+
 func (r *PropertyMediaRepository) FindByID(ctx context.Context, id uuid.UUID) (*entities.PropertyMedia, error) {
 	query := `
 		SELECT id, property_id, media_type, media_url, thumbnail_url, display_order, created_at
@@ -134,7 +157,7 @@ func (r *PropertyMediaRepository) scanPropertyMedia(row pgx.Row) (*entities.Prop
 }
 
 func (r *PropertyMediaRepository) scanPropertyMedias(rows pgx.Rows) ([]*entities.PropertyMedia, error) {
-	var medias []*entities.PropertyMedia
+	medias := []*entities.PropertyMedia{}
 	for rows.Next() {
 		media, err := r.scanPropertyMedia(rows)
 		if err != nil {

@@ -3,6 +3,7 @@ package repositories
 import (
 	"context"
 	"fmt"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -55,7 +56,7 @@ func (r *PropertyViewRepository) ViewsByDay(ctx context.Context, days int) ([]dt
 	query := `
 		SELECT DATE(created_at) as day, COUNT(*) as count
 		FROM property_views
-		WHERE created_at >= NOW() - INTERVAL '$1 days'
+		WHERE created_at >= NOW() - make_interval(days => $1)
 		GROUP BY DATE(created_at)
 		ORDER BY day DESC
 	`
@@ -65,14 +66,14 @@ func (r *PropertyViewRepository) ViewsByDay(ctx context.Context, days int) ([]dt
 	}
 	defer rows.Close()
 
-	var results []dtos.PairStringInt64
+	results := []dtos.PairStringInt64{}
 	for rows.Next() {
-		var day string
+		var day time.Time
 		var count int64
 		if err := rows.Scan(&day, &count); err != nil {
 			return nil, err
 		}
-		results = append(results, dtos.PairStringInt64{Key: day, Value: count})
+		results = append(results, dtos.PairStringInt64{Key: day.Format("2006-01-02"), Value: count})
 	}
 	return results, rows.Err()
 }
@@ -92,14 +93,15 @@ func (r *PropertyViewRepository) TopProperties(ctx context.Context, limit int) (
 	}
 	defer rows.Close()
 
-	var results []dtos.TripleStringInt64
+	results := []dtos.TripleStringInt64{}
 	for rows.Next() {
-		var id, title string
+		var id uuid.UUID
+		var title string
 		var views int64
 		if err := rows.Scan(&id, &title, &views); err != nil {
 			return nil, err
 		}
-		results = append(results, dtos.TripleStringInt64{First: id, Second: title, Third: views})
+		results = append(results, dtos.TripleStringInt64{First: id.String(), Second: title, Third: views})
 	}
 	return results, rows.Err()
 }
@@ -138,14 +140,41 @@ func (r *PropertyViewRepository) TopPropertiesByBroker(ctx context.Context, brok
 	}
 	defer rows.Close()
 
-	var results []dtos.TripleStringInt64
+	results := []dtos.TripleStringInt64{}
 	for rows.Next() {
-		var id, title string
+		var id uuid.UUID
+		var title string
 		var views int64
 		if err := rows.Scan(&id, &title, &views); err != nil {
 			return nil, err
 		}
-		results = append(results, dtos.TripleStringInt64{First: id, Second: title, Third: views})
+		results = append(results, dtos.TripleStringInt64{First: id.String(), Second: title, Third: views})
+	}
+	return results, rows.Err()
+}
+
+func (r *PropertyViewRepository) ViewsByDayForBroker(ctx context.Context, brokerID uuid.UUID, days int) ([]dtos.PairStringInt64, error) {
+	query := `
+		SELECT DATE(pv.created_at) as day, COUNT(*) as count
+		FROM property_views pv
+		JOIN properties p ON p.id = pv.property_id
+		WHERE p.broker_id = $1 AND pv.created_at >= NOW() - make_interval(days => $2)
+		GROUP BY DATE(pv.created_at)
+		ORDER BY day DESC`
+	rows, err := r.pool.Query(ctx, query, brokerID, days)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	results := []dtos.PairStringInt64{}
+	for rows.Next() {
+		var day time.Time
+		var count int64
+		if err := rows.Scan(&day, &count); err != nil {
+			return nil, err
+		}
+		results = append(results, dtos.PairStringInt64{Key: day.Format("2006-01-02"), Value: count})
 	}
 	return results, rows.Err()
 }

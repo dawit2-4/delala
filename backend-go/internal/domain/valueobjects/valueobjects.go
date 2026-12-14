@@ -87,7 +87,7 @@ func NewEmail(email string) (Email, error) {
 	if !emailRegex.MatchString(email) {
 		return Email{}, ErrInvalidEmail
 	}
-	return Email{value: email}, nil
+	return Email{value: strings.ToLower(strings.TrimSpace(email))}, nil
 }
 
 // MustNewEmail creates an Email and panics if invalid
@@ -187,7 +187,7 @@ func NewMoney(cents int64) Money {
 
 // MoneyFromETB creates Money from ETB amount
 func MoneyFromETB(etb float64) Money {
-	return Money{cents: int64(etb * 100 + 0.5)} // round to nearest cent
+	return Money{cents: int64(etb*100 + 0.5)} // round to nearest cent
 }
 
 // MoneyFromCents creates Money from cents
@@ -203,6 +203,20 @@ func (m Money) Cents() int64 {
 // ETB returns the value in ETB
 func (m Money) ETB() float64 {
 	return float64(m.cents) / 100.0
+}
+
+// ETBWhole returns the value in whole ETB, rounded. This is the wire format
+// for every *Etb field in the API; cents never leave the backend.
+func (m Money) ETBWhole() int64 {
+	if m.cents >= 0 {
+		return (m.cents + 50) / 100
+	}
+	return (m.cents - 50) / 100
+}
+
+// MoneyFromWholeETB creates Money from a whole-ETB amount (the API wire format).
+func MoneyFromWholeETB(etb int64) Money {
+	return Money{cents: etb * 100}
 }
 
 // String returns the money as formatted string
@@ -227,12 +241,12 @@ func (m Money) Sub(other Money) Money {
 
 // Mul multiplies Money by a factor
 func (m Money) Mul(factor float64) Money {
-	return Money{cents: int64(float64(m.cents) * factor + 0.5)}
+	return Money{cents: int64(float64(m.cents)*factor + 0.5)}
 }
 
 // Div divides Money by a divisor
 func (m Money) Div(divisor float64) Money {
-	return Money{cents: int64(float64(m.cents) / divisor + 0.5)}
+	return Money{cents: int64(float64(m.cents)/divisor + 0.5)}
 }
 
 // Equals checks if two Money values are equal

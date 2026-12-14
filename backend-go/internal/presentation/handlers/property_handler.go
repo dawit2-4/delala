@@ -1,16 +1,19 @@
 package handlers
 
 import (
-	"errors"
+	"io"
 	"net/http"
+	"strconv"
+	"strings"
 
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
-	"github.com/rs/zerolog/log"
 
 	"delala-backend/internal/application/dtos"
 	"delala-backend/internal/application/ports"
-	derrors "delala-backend/internal/domain/errors"
+	"delala-backend/internal/application/services"
+	"delala-backend/internal/domain/entities"
+	"delala-backend/internal/domain/enums"
 	"delala-backend/internal/presentation/common"
 )
 
@@ -22,579 +25,388 @@ func NewPropertyHandler(propertyService ports.PropertyService) *PropertyHandler 
 	return &PropertyHandler{propertyService: propertyService}
 }
 
+// sanitizePublicFilters ensures public listing can never leak drafts:
+// only AVAILABLE (default), RESERVED and SOLD are honored publicly.
+func sanitizePublicFilters(filters *dtos.PropertyFilters) {
+	if filters.Status == nil {
+		return
+	}
+	switch *filters.Status {
+	case "AVAILABLE", "RESERVED", "SOLD":
+		// allowed
+	default:
+		filters.Status = nil // falls back to AVAILABLE
+	}
+	if filters.PropertyType != nil {
+		if _, err := enums.ParsePropertyType(*filters.PropertyType); err != nil {
+			filters.PropertyType = nil
+		}
+	}
+}
+
+func clampPage(page, pageSize, defaultPageSize int) (int, int) {
+	if page < 1 {
+		page = 1
+	}
+	if pageSize < 1 {
+		pageSize = defaultPageSize
+	}
+	if pageSize > 100 {
+		pageSize = 100
+	}
+	return page, pageSize
+}
+
 func (h *PropertyHandler) List(c *gin.Context) {
 	var filters dtos.PropertyFilters
 	if err := c.ShouldBindQuery(&filters); err != nil {
-		c.JSON(http.StatusBadRequest, dtos.ErrorResponse{
-			Success: false,
-			Message: "Invalid query parameters",
-			ErrorCode: common.StringPtr("VALIDATION_ERROR"),
-		})
+		common.RespondValidationError(c, err)
 		return
 	}
-
-	page := 1
-	pageSize := 6
-	if filters.Page > 0 {
-		page = filters.Page
-	}
-	if filters.PageSize > 0 {
-		pageSize = filters.PageSize
-	}
+	sanitizePublicFilters(&filters)
+	page, pageSize := clampPage(filters.Page, filters.PageSize, 6)
 
 	result, err := h.propertyService.List(c.Request.Context(), filters, page, pageSize)
 	if err != nil {
-		h.handleError(c, err)
+		common.RespondError(c, err)
 		return
 	}
-
-	// Convert to DTOs
-	items := make([]dtos.PropertyDTO, len(result.Items))
-	for i, item := range result.Items {
-		items[i] = h.propertyWithMediaToDTO(item)
+	items := make([]dtos.PropertyDTO, 0, len(result.Items))
+	for _, item := range result.Items {
+		items = append(items, services.PropertyWithMediaToDTO(item))
 	}
-
 	c.JSON(http.StatusOK, dtos.PaginatedPropertiesDTO{
-		Items:    items,
-		Total:    result.Total,
-		Page:     result.Page,
-		PageSize: result.PageSize,
+		Items: items, Total: result.Total, Page: result.Page, PageSize: result.PageSize,
 	})
 }
 
 func (h *PropertyHandler) GetByID(c *gin.Context) {
-	idStr := c.Param("id")
-	id, err := uuid.Parse(idStr)
+	id, err := uuid.Parse(c.Param("id"))
 	if err != nil {
-		c.JSON(http.StatusBadRequest, dtos.ErrorResponse{
-			Success: false,
-			Message: "Invalid property ID",
-			ErrorCode: common.StringPtr("VALIDATION_ERROR"),
-		})
+		common.RespondBadRequest(c, "Invalid property ID")
 		return
 	}
-
-	property, err := h.propertyService.GetByID(c.Request.Context(), id)
+	var viewerID *uuid.UUID
+	if userID, ok := common.GetUserIDFromContext(c); ok {
+		viewerID = &userID
+	}
+	property, err := h.propertyService.GetByID(c.Request.Context(), id, viewerID, common.GetUserRoleFromContext(c))
 	if err != nil {
-		h.handleError(c, err)
+		common.RespondError(c, err)
 		return
 	}
-
-	c.JSON(http.StatusOK, h.propertyWithMediaToDTO(property))
+	c.JSON(http.StatusOK, services.PropertyWithMediaToDTO(property))
 }
 
 func (h *PropertyHandler) Create(c *gin.Context) {
 	brokerID, ok := common.GetUserIDFromContext(c)
 	if !ok {
-		c.JSON(http.StatusUnauthorized, dtos.ErrorResponse{
-			Success: false,
-			Message: "Unauthorized",
-			ErrorCode: common.StringPtr("UNAUTHORIZED"),
-		})
+		common.RespondUnauthorized(c)
 		return
 	}
-
 	var req dtos.CreatePropertyRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
-		c.JSON(http.StatusBadRequest, dtos.ErrorResponse{
-			Success: false,
-			Message: "Invalid request body",
-			ErrorCode: common.StringPtr("VALIDATION_ERROR"),
-		})
+		common.RespondValidationError(c, err)
 		return
 	}
-
 	property, err := h.propertyService.Create(c.Request.Context(), brokerID, req)
 	if err != nil {
-		h.handleError(c, err)
+		common.RespondError(c, err)
 		return
 	}
-
-	c.JSON(http.StatusCreated, h.propertyWithMediaToDTO(property))
+	c.JSON(http.StatusCreated, services.PropertyWithMediaToDTO(property))
 }
 
 func (h *PropertyHandler) Update(c *gin.Context) {
 	brokerID, ok := common.GetUserIDFromContext(c)
 	if !ok {
-		c.JSON(http.StatusUnauthorized, dtos.ErrorResponse{
-			Success: false,
-			Message: "Unauthorized",
-			ErrorCode: common.StringPtr("UNAUTHORIZED"),
-		})
+		common.RespondUnauthorized(c)
 		return
 	}
-
-	idStr := c.Param("id")
-	id, err := uuid.Parse(idStr)
+	id, err := uuid.Parse(c.Param("id"))
 	if err != nil {
-		c.JSON(http.StatusBadRequest, dtos.ErrorResponse{
-			Success: false,
-			Message: "Invalid property ID",
-			ErrorCode: common.StringPtr("VALIDATION_ERROR"),
-		})
+		common.RespondBadRequest(c, "Invalid property ID")
 		return
 	}
-
 	var req dtos.UpdatePropertyRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
-		c.JSON(http.StatusBadRequest, dtos.ErrorResponse{
-			Success: false,
-			Message: "Invalid request body",
-			ErrorCode: common.StringPtr("VALIDATION_ERROR"),
-		})
+		common.RespondValidationError(c, err)
 		return
 	}
-
 	property, err := h.propertyService.Update(c.Request.Context(), id, brokerID, req)
 	if err != nil {
-		h.handleError(c, err)
+		common.RespondError(c, err)
 		return
 	}
+	c.JSON(http.StatusOK, services.PropertyWithMediaToDTO(property))
+}
 
-	c.JSON(http.StatusOK, h.propertyWithMediaToDTO(property))
+// UpdateStatus publishes/unpublishes a property (PUT /properties/:id/status).
+func (h *PropertyHandler) UpdateStatus(c *gin.Context) {
+	brokerID, ok := common.GetUserIDFromContext(c)
+	if !ok {
+		common.RespondUnauthorized(c)
+		return
+	}
+	id, err := uuid.Parse(c.Param("id"))
+	if err != nil {
+		common.RespondBadRequest(c, "Invalid property ID")
+		return
+	}
+	var req dtos.UpdatePropertyStatusRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		common.RespondValidationError(c, err)
+		return
+	}
+	status, err := enums.ParsePropertyStatus(req.Status)
+	if err != nil {
+		common.RespondBadRequest(c, err.Error())
+		return
+	}
+	property, err := h.propertyService.UpdateStatus(c.Request.Context(), id, brokerID, status)
+	if err != nil {
+		common.RespondError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, services.PropertyWithMediaToDTO(property))
 }
 
 func (h *PropertyHandler) Delete(c *gin.Context) {
 	brokerID, ok := common.GetUserIDFromContext(c)
 	if !ok {
-		c.JSON(http.StatusUnauthorized, dtos.ErrorResponse{
-			Success: false,
-			Message: "Unauthorized",
-			ErrorCode: common.StringPtr("UNAUTHORIZED"),
-		})
+		common.RespondUnauthorized(c)
 		return
 	}
-
-	idStr := c.Param("id")
-	id, err := uuid.Parse(idStr)
+	id, err := uuid.Parse(c.Param("id"))
 	if err != nil {
-		c.JSON(http.StatusBadRequest, dtos.ErrorResponse{
-			Success: false,
-			Message: "Invalid property ID",
-			ErrorCode: common.StringPtr("VALIDATION_ERROR"),
-		})
+		common.RespondBadRequest(c, "Invalid property ID")
 		return
 	}
-
 	if err := h.propertyService.DeleteByID(c.Request.Context(), id, brokerID); err != nil {
-		h.handleError(c, err)
+		common.RespondError(c, err)
 		return
 	}
-
-	c.JSON(http.StatusOK, dtos.SuccessResponse{
-		Success: true,
-		Message: "Property deleted successfully",
-	})
+	c.JSON(http.StatusOK, dtos.SuccessResponse{Success: true, Message: "Property deleted successfully"})
 }
 
 func (h *PropertyHandler) GetFeatured(c *gin.Context) {
-	limit := 10
-	if l := c.Query("limit"); l != "" {
-		// parse limit
-	}
-
-	properties, err := h.propertyService.GetFeatured(c.Request.Context(), limit)
+	properties, err := h.propertyService.GetFeatured(c.Request.Context(), common.Limit(c, 10, 50))
 	if err != nil {
-		h.handleError(c, err)
+		common.RespondError(c, err)
 		return
 	}
-
-	items := make([]dtos.PropertyDTO, len(properties))
-	for i, p := range properties {
-		items[i] = h.propertyWithMediaToDTO(p)
+	items := make([]dtos.PropertyDTO, 0, len(properties))
+	for _, property := range properties {
+		items = append(items, services.PropertyWithMediaToDTO(property))
 	}
-
 	c.JSON(http.StatusOK, gin.H{"items": items})
 }
 
 func (h *PropertyHandler) GetMyProperties(c *gin.Context) {
 	brokerID, ok := common.GetUserIDFromContext(c)
 	if !ok {
-		c.JSON(http.StatusUnauthorized, dtos.ErrorResponse{
-			Success: false,
-			Message: "Unauthorized",
-			ErrorCode: common.StringPtr("UNAUTHORIZED"),
-		})
+		common.RespondUnauthorized(c)
 		return
 	}
-
 	var filters dtos.PropertyFilters
 	if err := c.ShouldBindQuery(&filters); err != nil {
-		c.JSON(http.StatusBadRequest, dtos.ErrorResponse{
-			Success: false,
-			Message: "Invalid query parameters",
-			ErrorCode: common.StringPtr("VALIDATION_ERROR"),
-		})
+		common.RespondValidationError(c, err)
 		return
 	}
-
-	page := 1
-	pageSize := 6
-	if filters.Page > 0 {
-		page = filters.Page
+	if filters.Status == nil || *filters.Status == "" {
+		all := "ALL" // owners see drafts too
+		filters.Status = &all
 	}
-	if filters.PageSize > 0 {
-		pageSize = filters.PageSize
-	}
+	page, pageSize := clampPage(filters.Page, filters.PageSize, 6)
 
 	properties, err := h.propertyService.GetByBrokerID(c.Request.Context(), brokerID, filters, page, pageSize)
 	if err != nil {
-		h.handleError(c, err)
+		common.RespondError(c, err)
 		return
 	}
-
 	total, err := h.propertyService.CountByBrokerID(c.Request.Context(), brokerID, filters)
 	if err != nil {
-		h.handleError(c, err)
+		common.RespondError(c, err)
 		return
 	}
-
-	items := make([]dtos.PropertyDTO, len(properties))
-	for i, p := range properties {
-		items[i] = h.propertyWithMediaToDTO(p)
+	items := make([]dtos.PropertyDTO, 0, len(properties))
+	for _, property := range properties {
+		items = append(items, services.PropertyWithMediaToDTO(property))
 	}
-
 	c.JSON(http.StatusOK, dtos.PaginatedPropertiesDTO{
-		Items:    items,
-		Total:    total,
-		Page:     page,
-		PageSize: pageSize,
+		Items: items, Total: total, Page: page, PageSize: pageSize,
 	})
 }
 
 func (h *PropertyHandler) GetSimilar(c *gin.Context) {
-	idStr := c.Param("id")
-	id, err := uuid.Parse(idStr)
+	id, err := uuid.Parse(c.Param("id"))
 	if err != nil {
-		c.JSON(http.StatusBadRequest, dtos.ErrorResponse{
-			Success: false,
-			Message: "Invalid property ID",
-			ErrorCode: common.StringPtr("VALIDATION_ERROR"),
-		})
+		common.RespondBadRequest(c, "Invalid property ID")
 		return
 	}
-
-	brokerID, ok := common.GetUserIDFromContext(c)
-	if !ok {
-		c.JSON(http.StatusUnauthorized, dtos.ErrorResponse{
-			Success: false,
-			Message: "Unauthorized",
-			ErrorCode: common.StringPtr("UNAUTHORIZED"),
-		})
-		return
-	}
-
-	limit := 6
-	if l := c.Query("limit"); l != "" {
-		// parse limit
-	}
-
-	properties, err := h.propertyService.GetSimilar(c.Request.Context(), id, brokerID, limit)
+	properties, err := h.propertyService.GetSimilar(c.Request.Context(), id, common.Limit(c, 6, 50))
 	if err != nil {
-		h.handleError(c, err)
+		common.RespondError(c, err)
 		return
 	}
-
-	items := make([]dtos.PropertyDTO, len(properties))
-	for i, p := range properties {
-		items[i] = h.propertyWithMediaToDTO(p)
+	items := make([]dtos.PropertyDTO, 0, len(properties))
+	for _, property := range properties {
+		items = append(items, services.PropertyWithMediaToDTO(property))
 	}
-
 	c.JSON(http.StatusOK, gin.H{"items": items})
 }
 
 func (h *PropertyHandler) IncrementViews(c *gin.Context) {
-	idStr := c.Param("id")
-	id, err := uuid.Parse(idStr)
+	id, err := uuid.Parse(c.Param("id"))
 	if err != nil {
-		c.JSON(http.StatusBadRequest, dtos.ErrorResponse{
-			Success: false,
-			Message: "Invalid property ID",
-			ErrorCode: common.StringPtr("VALIDATION_ERROR"),
-		})
+		common.RespondBadRequest(c, "Invalid property ID")
 		return
 	}
-
-	if err := h.propertyService.IncrementViews(c.Request.Context(), id); err != nil {
-		h.handleError(c, err)
+	var viewerID *uuid.UUID
+	if userID, ok := common.GetUserIDFromContext(c); ok {
+		viewerID = &userID
+	}
+	var sessionID *string
+	if session := strings.TrimSpace(c.GetHeader("X-Session-Id")); session != "" && len(session) <= 255 {
+		sessionID = &session
+	}
+	if err := h.propertyService.IncrementViews(c.Request.Context(), id, viewerID, sessionID); err != nil {
+		common.RespondError(c, err)
 		return
 	}
-
-	c.JSON(http.StatusOK, dtos.SuccessResponse{
-		Success: true,
-		Message: "View recorded",
-	})
+	c.JSON(http.StatusOK, dtos.SuccessResponse{Success: true, Message: "View recorded"})
 }
 
-func (h *PropertyHandler) UploadMedia(c *gin.Context) {
-	brokerID, ok := common.GetUserIDFromContext(c)
-	if !ok {
-		c.JSON(http.StatusUnauthorized, dtos.ErrorResponse{
-			Success: false,
-			Message: "Unauthorized",
-			ErrorCode: common.StringPtr("UNAUTHORIZED"),
-		})
-		return
-	}
-
-	var req dtos.UploadMediaRequest
-	if err := c.ShouldBindJSON(&req); err != nil {
-		c.JSON(http.StatusBadRequest, dtos.ErrorResponse{
-			Success: false,
-			Message: "Invalid request body",
-			ErrorCode: common.StringPtr("VALIDATION_ERROR"),
-		})
-		return
-	}
-
-	propertyID, err := uuid.Parse(req.PropertyID)
-	if err != nil {
-		c.JSON(http.StatusBadRequest, dtos.ErrorResponse{
-			Success: false,
-			Message: "Invalid property ID",
-			ErrorCode: common.StringPtr("VALIDATION_ERROR"),
-		})
-		return
-	}
-
-	// Verify ownership
-	property, err := h.propertyService.GetByID(c.Request.Context(), propertyID)
-	if err != nil {
-		h.handleError(c, err)
-		return
-	}
-	if property.Property.BrokerID != brokerID {
-		c.JSON(http.StatusForbidden, dtos.ErrorResponse{
-			Success: false,
-			Message: "You can only upload media to your own properties",
-			ErrorCode: common.StringPtr("FORBIDDEN"),
-		})
-		return
-	}
-
-	media, err := h.propertyService.UploadMedia(c.Request.Context(), propertyID, req)
-	if err != nil {
-		h.handleError(c, err)
-		return
-	}
-
-	c.JSON(http.StatusCreated, dtos.MediaResponse{
+func mediaToResponse(media *entities.PropertyMedia) dtos.MediaResponse {
+	return dtos.MediaResponse{
 		ID:           media.ID.String(),
 		PropertyID:   media.PropertyID.String(),
 		MediaType:    media.MediaType.String(),
 		MediaURL:     media.MediaURL,
 		ThumbnailURL: media.ThumbnailURL,
 		DisplayOrder: media.DisplayOrder,
-		CreatedAt:    media.CreatedAt.Format("2006-01-02T15:04:05Z"),
-	})
+		CreatedAt:    media.CreatedAt.UTC().Format("2006-01-02T15:04:05Z"),
+	}
+}
+
+// UploadMedia attaches media by URL (existing JSON shape).
+func (h *PropertyHandler) UploadMedia(c *gin.Context) {
+	brokerID, ok := common.GetUserIDFromContext(c)
+	if !ok {
+		common.RespondUnauthorized(c)
+		return
+	}
+	var req dtos.UploadMediaRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		common.RespondValidationError(c, err)
+		return
+	}
+	propertyID, err := uuid.Parse(req.PropertyID)
+	if err != nil {
+		common.RespondBadRequest(c, "Invalid property ID")
+		return
+	}
+	media, err := h.propertyService.UploadMedia(c.Request.Context(), brokerID, propertyID, req)
+	if err != nil {
+		common.RespondError(c, err)
+		return
+	}
+	c.JSON(http.StatusCreated, mediaToResponse(media))
+}
+
+// UploadMediaFile accepts a multipart file upload:
+// fields: file (required), propertyId (required), displayOrder (optional).
+func (h *PropertyHandler) UploadMediaFile(c *gin.Context) {
+	brokerID, ok := common.GetUserIDFromContext(c)
+	if !ok {
+		common.RespondUnauthorized(c)
+		return
+	}
+	propertyID, err := uuid.Parse(c.PostForm("propertyId"))
+	if err != nil {
+		common.RespondBadRequest(c, "Invalid property ID")
+		return
+	}
+	fileHeader, err := c.FormFile("file")
+	if err != nil {
+		common.RespondBadRequest(c, "file field is required")
+		return
+	}
+	if fileHeader.Size > services.MaxUploadBytes {
+		common.RespondBadRequest(c, "file exceeds the 10 MiB limit")
+		return
+	}
+	file, err := fileHeader.Open()
+	if err != nil {
+		common.RespondBadRequest(c, "could not read uploaded file")
+		return
+	}
+	defer file.Close()
+	data, err := io.ReadAll(io.LimitReader(file, services.MaxUploadBytes+1))
+	if err != nil {
+		common.RespondBadRequest(c, "could not read uploaded file")
+		return
+	}
+	var displayOrder *int
+	if raw := c.PostForm("displayOrder"); raw != "" {
+		parsed, err := strconv.Atoi(raw)
+		if err != nil || parsed < 0 {
+			common.RespondBadRequest(c, "displayOrder must be a non-negative integer")
+			return
+		}
+		displayOrder = &parsed
+	}
+	media, err := h.propertyService.UploadMediaFile(c.Request.Context(), brokerID, propertyID,
+		fileHeader.Filename, fileHeader.Header.Get("Content-Type"), data, displayOrder)
+	if err != nil {
+		common.RespondError(c, err)
+		return
+	}
+	c.JSON(http.StatusCreated, mediaToResponse(media))
 }
 
 func (h *PropertyHandler) DeleteMedia(c *gin.Context) {
 	brokerID, ok := common.GetUserIDFromContext(c)
 	if !ok {
-		c.JSON(http.StatusUnauthorized, dtos.ErrorResponse{
-			Success: false,
-			Message: "Unauthorized",
-			ErrorCode: common.StringPtr("UNAUTHORIZED"),
-		})
+		common.RespondUnauthorized(c)
 		return
 	}
-
-	propertyIDStr := c.Param("propertyId")
-	propertyID, err := uuid.Parse(propertyIDStr)
+	propertyID, err := uuid.Parse(c.Param("id"))
 	if err != nil {
-		c.JSON(http.StatusBadRequest, dtos.ErrorResponse{
-			Success: false,
-			Message: "Invalid property ID",
-			ErrorCode: common.StringPtr("VALIDATION_ERROR"),
-		})
+		common.RespondBadRequest(c, "Invalid property ID")
 		return
 	}
-
-	mediaIDStr := c.Param("mediaId")
-	mediaID, err := uuid.Parse(mediaIDStr)
+	mediaID, err := uuid.Parse(c.Param("mediaId"))
 	if err != nil {
-		c.JSON(http.StatusBadRequest, dtos.ErrorResponse{
-			Success: false,
-			Message: "Invalid media ID",
-			ErrorCode: common.StringPtr("VALIDATION_ERROR"),
-		})
+		common.RespondBadRequest(c, "Invalid media ID")
 		return
 	}
-
-	// Verify ownership
-	property, err := h.propertyService.GetByID(c.Request.Context(), propertyID)
-	if err != nil {
-		h.handleError(c, err)
+	if err := h.propertyService.DeleteMedia(c.Request.Context(), brokerID, propertyID, mediaID); err != nil {
+		common.RespondError(c, err)
 		return
 	}
-	if property.Property.BrokerID != brokerID {
-		c.JSON(http.StatusForbidden, dtos.ErrorResponse{
-			Success: false,
-			Message: "You can only delete media from your own properties",
-			ErrorCode: common.StringPtr("FORBIDDEN"),
-		})
-		return
-	}
-
-	if err := h.propertyService.DeleteMedia(c.Request.Context(), propertyID, mediaID); err != nil {
-		h.handleError(c, err)
-		return
-	}
-
-	c.JSON(http.StatusOK, dtos.SuccessResponse{
-		Success: true,
-		Message: "Media deleted successfully",
-	})
+	c.JSON(http.StatusOK, dtos.SuccessResponse{Success: true, Message: "Media deleted successfully"})
 }
 
 func (h *PropertyHandler) SetPrimaryMedia(c *gin.Context) {
 	brokerID, ok := common.GetUserIDFromContext(c)
 	if !ok {
-		c.JSON(http.StatusUnauthorized, dtos.ErrorResponse{
-			Success: false,
-			Message: "Unauthorized",
-			ErrorCode: common.StringPtr("UNAUTHORIZED"),
-		})
+		common.RespondUnauthorized(c)
 		return
 	}
-
-	propertyIDStr := c.Param("propertyId")
-	propertyID, err := uuid.Parse(propertyIDStr)
+	propertyID, err := uuid.Parse(c.Param("id"))
 	if err != nil {
-		c.JSON(http.StatusBadRequest, dtos.ErrorResponse{
-			Success: false,
-			Message: "Invalid property ID",
-			ErrorCode: common.StringPtr("VALIDATION_ERROR"),
-		})
+		common.RespondBadRequest(c, "Invalid property ID")
 		return
 	}
-
-	mediaIDStr := c.Param("mediaId")
-	mediaID, err := uuid.Parse(mediaIDStr)
+	mediaID, err := uuid.Parse(c.Param("mediaId"))
 	if err != nil {
-		c.JSON(http.StatusBadRequest, dtos.ErrorResponse{
-			Success: false,
-			Message: "Invalid media ID",
-			ErrorCode: common.StringPtr("VALIDATION_ERROR"),
-		})
+		common.RespondBadRequest(c, "Invalid media ID")
 		return
 	}
-
-	// Verify ownership
-	property, err := h.propertyService.GetByID(c.Request.Context(), propertyID)
-	if err != nil {
-		h.handleError(c, err)
+	if err := h.propertyService.SetPrimaryMedia(c.Request.Context(), brokerID, propertyID, mediaID); err != nil {
+		common.RespondError(c, err)
 		return
 	}
-	if property.Property.BrokerID != brokerID {
-		c.JSON(http.StatusForbidden, dtos.ErrorResponse{
-			Success: false,
-			Message: "You can only update media on your own properties",
-			ErrorCode: common.StringPtr("FORBIDDEN"),
-		})
-		return
-	}
-
-	if err := h.propertyService.SetPrimaryMedia(c.Request.Context(), propertyID, mediaID); err != nil {
-		h.handleError(c, err)
-		return
-	}
-
-	c.JSON(http.StatusOK, dtos.SuccessResponse{
-		Success: true,
-		Message: "Primary media updated successfully",
-	})
-}
-
-func (h *PropertyHandler) propertyWithMediaToDTO(p *ports.PropertyWithMedia) dtos.PropertyDTO {
-	var mediaDTOs []dtos.PropertyMediaDTO
-	for _, m := range p.Media {
-		mediaDTOs = append(mediaDTOs, dtos.PropertyMediaDTO{
-			ID:           m.ID.String(),
-			Type:         m.MediaType.String(),
-			URL:          m.MediaURL,
-			ThumbnailURL: m.ThumbnailURL,
-			DisplayOrder: m.DisplayOrder,
-			CreatedAt:    m.CreatedAt.Format("2006-01-02T15:04:05Z"),
-		})
-	}
-
-	return dtos.PropertyDTO{
-		ID:            p.Property.ID.String(),
-		BrokerID:      p.Property.BrokerID.String(),
-		Title:         p.Property.Title,
-		Description:   p.Property.Description,
-		PropertyType:  p.Property.PropertyType.String(),
-		PriceEtb:      p.Property.PriceEtb.Cents(),
-		Currency:      p.Property.Currency,
-		Location:      p.Property.Location,
-		Neighborhood:  p.Property.Neighborhood,
-		City:          p.Property.City,
-		AreaSqm:       p.Property.AreaSqm,
-		Bedrooms:      p.Property.Bedrooms,
-		Bathrooms:     p.Property.Bathrooms,
-		ParkingSpaces: p.Property.ParkingSpaces,
-		Status:        p.Property.Status.String(),
-		IsFeatured:    p.Property.IsFeatured,
-		Media:         mediaDTOs,
-		Features:      p.Features,
-		Views:         0, // Would need to fetch from views
-		ListedAt:      p.Property.CreatedAt.Format("2006-01-02T15:04:05Z"),
-		CreatedAt:     p.Property.CreatedAt.Format("2006-01-02T15:04:05Z"),
-		UpdatedAt:     p.Property.UpdatedAt.Format("2006-01-02T15:04:05Z"),
-	}
-}
-
-func (h *PropertyHandler) handleError(c *gin.Context, err error) {
-	log.Error().Err(err).Msg("Property handler error")
-
-	var domainErr *derrors.DomainError
-	if errors.As(err, &domainErr) {
-		switch domainErr.Code {
-		case "VALIDATION_ERROR":
-			c.JSON(http.StatusBadRequest, dtos.ErrorResponse{
-				Success: false,
-				Message: domainErr.Message,
-				ErrorCode: common.StringPtr(domainErr.Code),
-			})
-		case "AUTHENTICATION_ERROR":
-			c.JSON(http.StatusUnauthorized, dtos.ErrorResponse{
-				Success: false,
-				Message: domainErr.Message,
-				ErrorCode: common.StringPtr(domainErr.Code),
-			})
-		case "FORBIDDEN":
-			c.JSON(http.StatusForbidden, dtos.ErrorResponse{
-				Success: false,
-				Message: domainErr.Message,
-				ErrorCode: common.StringPtr(domainErr.Code),
-			})
-		case "NOT_FOUND":
-			c.JSON(http.StatusNotFound, dtos.ErrorResponse{
-				Success: false,
-				Message: domainErr.Message,
-				ErrorCode: common.StringPtr(domainErr.Code),
-			})
-		case "CONFLICT":
-			c.JSON(http.StatusConflict, dtos.ErrorResponse{
-				Success: false,
-				Message: domainErr.Message,
-				ErrorCode: common.StringPtr(domainErr.Code),
-			})
-		default:
-			c.JSON(http.StatusInternalServerError, dtos.ErrorResponse{
-				Success: false,
-				Message: "Internal server error",
-				ErrorCode: common.StringPtr("INTERNAL_ERROR"),
-			})
-		}
-		return
-	}
-
-	c.JSON(http.StatusInternalServerError, dtos.ErrorResponse{
-		Success: false,
-		Message: "Internal server error",
-		ErrorCode: common.StringPtr("INTERNAL_ERROR"),
-	})
+	c.JSON(http.StatusOK, dtos.SuccessResponse{Success: true, Message: "Primary media updated successfully"})
 }

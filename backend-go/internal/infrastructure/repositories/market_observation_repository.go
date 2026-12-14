@@ -26,7 +26,7 @@ func NewMarketObservationRepository(pool *pgxpool.Pool) *MarketObservationReposi
 
 func (r *MarketObservationRepository) FindByID(ctx context.Context, id uuid.UUID) (*entities.MarketObservation, error) {
 	query := `
-		SELECT id, neighborhood, property_type, price_etb, area_sqm, observation_date, source_description, created_at
+		SELECT id, neighborhood, property_type, price_etb, area_sqm, observation_date, COALESCE(source_description, ''), created_at
 		FROM market_observations WHERE id = $1
 	`
 	row := r.pool.QueryRow(ctx, query, id)
@@ -35,7 +35,7 @@ func (r *MarketObservationRepository) FindByID(ctx context.Context, id uuid.UUID
 
 func (r *MarketObservationRepository) FindAll(ctx context.Context, limit, offset int) ([]*entities.MarketObservation, error) {
 	query := `
-		SELECT id, neighborhood, property_type, price_etb, area_sqm, observation_date, source_description, created_at
+		SELECT id, neighborhood, property_type, price_etb, area_sqm, observation_date, COALESCE(source_description, ''), created_at
 		FROM market_observations ORDER BY created_at DESC LIMIT $1 OFFSET $2
 	`
 	rows, err := r.pool.Query(ctx, query, limit, offset)
@@ -49,7 +49,7 @@ func (r *MarketObservationRepository) FindAll(ctx context.Context, limit, offset
 
 func (r *MarketObservationRepository) FindByNeighborhood(ctx context.Context, neighborhood string) ([]*entities.MarketObservation, error) {
 	query := `
-		SELECT id, neighborhood, property_type, price_etb, area_sqm, observation_date, source_description, created_at
+		SELECT id, neighborhood, property_type, price_etb, area_sqm, observation_date, COALESCE(source_description, ''), created_at
 		FROM market_observations WHERE neighborhood = $1 ORDER BY observation_date DESC
 	`
 	rows, err := r.pool.Query(ctx, query, neighborhood)
@@ -72,9 +72,14 @@ func (r *MarketObservationRepository) Save(ctx context.Context, observation *ent
 		priceEtb = &cents
 	}
 
+	var propertyType *string
+	if observation.PropertyType != nil {
+		value := observation.PropertyType.String()
+		propertyType = &value
+	}
 	_, err := r.pool.Exec(ctx, query,
 		observation.ID, observation.Neighborhood,
-		observation.PropertyType, priceEtb,
+		propertyType, priceEtb,
 		observation.AreaSqm, observation.ObservationDate,
 		observation.SourceDescription, observation.CreatedAt,
 	)
@@ -97,8 +102,13 @@ func (r *MarketObservationRepository) Update(ctx context.Context, observation *e
 		priceEtb = &cents
 	}
 
+	var propertyType *string
+	if observation.PropertyType != nil {
+		value := observation.PropertyType.String()
+		propertyType = &value
+	}
 	_, err := r.pool.Exec(ctx, query,
-		observation.ID, observation.Neighborhood, observation.PropertyType,
+		observation.ID, observation.Neighborhood, propertyType,
 		priceEtb, observation.AreaSqm, observation.ObservationDate,
 		observation.SourceDescription,
 	)
@@ -133,17 +143,18 @@ func (r *MarketObservationRepository) ComputeNeighborhoodStats(ctx context.Conte
 	}
 	defer rows.Close()
 
-	var results []dtos.NeighborhoodStatDTO
+	results := []dtos.NeighborhoodStatDTO{}
 	for rows.Next() {
 		var stat dtos.NeighborhoodStatDTO
 		var avgPrice, pricePerSqm, minPrice, maxPrice *int64
 		if err := rows.Scan(&stat.Neighborhood, &stat.Listings, &avgPrice, &pricePerSqm, &minPrice, &maxPrice); err != nil {
 			return nil, err
 		}
-		stat.AvgPrice = avgPrice
-		stat.PricePerSqm = pricePerSqm
-		stat.MinPrice = minPrice
-		stat.MaxPrice = maxPrice
+		// Stored prices are cents; DTO values are whole ETB.
+		stat.AvgPrice = centsToWholeETB(avgPrice)
+		stat.PricePerSqm = centsToWholeETB(pricePerSqm)
+		stat.MinPrice = centsToWholeETB(minPrice)
+		stat.MaxPrice = centsToWholeETB(maxPrice)
 		results = append(results, stat)
 	}
 	return results, rows.Err()
@@ -186,7 +197,7 @@ func (r *MarketObservationRepository) scanMarketObservation(row pgx.Row) (*entit
 }
 
 func (r *MarketObservationRepository) scanMarketObservations(rows pgx.Rows) ([]*entities.MarketObservation, error) {
-	var observations []*entities.MarketObservation
+	observations := []*entities.MarketObservation{}
 	for rows.Next() {
 		obs, err := r.scanMarketObservation(rows)
 		if err != nil {
@@ -200,3 +211,11 @@ func (r *MarketObservationRepository) scanMarketObservations(rows pgx.Rows) ([]*
 }
 
 var _ ports.MarketObservationRepository = (*MarketObservationRepository)(nil)
+
+func centsToWholeETB(cents *int64) *int64 {
+	if cents == nil {
+		return nil
+	}
+	whole := (*cents + 50) / 100
+	return &whole
+}

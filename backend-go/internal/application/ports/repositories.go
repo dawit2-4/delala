@@ -4,11 +4,15 @@ import (
 	"context"
 
 	"github.com/google/uuid"
+
 	"delala-backend/internal/application/dtos"
 	"delala-backend/internal/domain/entities"
 	"delala-backend/internal/domain/enums"
 	"delala-backend/internal/domain/valueobjects"
 )
+
+// Repository conventions: Find* single-row methods return (nil, nil) when the
+// row does not exist; list methods return non-nil empty slices.
 
 // UserRepository interface
 type UserRepository interface {
@@ -27,9 +31,33 @@ type UserRepository interface {
 	GetRecent(ctx context.Context, limit int) ([]dtos.TripleString, error)
 }
 
-// PropertyRepository interface
+// AuthCodeRepository stores hashed single-use verification/reset codes.
+type AuthCodeRepository interface {
+	// Create invalidates any previous unused codes for the same user+purpose.
+	Create(ctx context.Context, code *entities.AuthCode) error
+	// FindLatestUnused returns the newest unused code for user+purpose, or nil.
+	FindLatestUnused(ctx context.Context, userID uuid.UUID, purpose string) (*entities.AuthCode, error)
+	MarkUsed(ctx context.Context, id uuid.UUID) error
+	IncrementAttempts(ctx context.Context, id uuid.UUID) error
+}
+
+// RefreshTokenRepository stores hashed refresh tokens for rotation/revocation.
+type RefreshTokenRepository interface {
+	Save(ctx context.Context, token *entities.RefreshToken) error
+	FindByHash(ctx context.Context, tokenHash string) (*entities.RefreshToken, error)
+	Revoke(ctx context.Context, id uuid.UUID) error
+	RevokeAllForUser(ctx context.Context, userID uuid.UUID) error
+}
+
+// PropertyRepository interface.
+//
+// Filter status semantics: filters.Status == nil means AVAILABLE only (the
+// public default); "ALL" means no status restriction and must only be used
+// by owner/admin/internal callers — public handlers sanitize it away.
+// Price filters are whole ETB; implementations convert to cents for SQL.
 type PropertyRepository interface {
 	FindByID(ctx context.Context, id uuid.UUID) (*entities.Property, error)
+	FindByIDs(ctx context.Context, ids []uuid.UUID) ([]*entities.Property, error)
 	FindAll(ctx context.Context, filters dtos.PropertyFilters, limit, offset int) ([]*entities.Property, error)
 	Count(ctx context.Context, filters dtos.PropertyFilters) (int64, error)
 	FindByBrokerID(ctx context.Context, brokerID uuid.UUID, filters dtos.PropertyFilters, limit, offset int) ([]*entities.Property, error)
@@ -38,14 +66,20 @@ type PropertyRepository interface {
 	Save(ctx context.Context, property *entities.Property) error
 	Update(ctx context.Context, property *entities.Property) error
 	DeleteByID(ctx context.Context, id uuid.UUID) error
-	IncrementViews(ctx context.Context, id uuid.UUID) error
-	FindSimilar(ctx context.Context, propertyID, brokerID uuid.UUID, limit int) ([]*entities.Property, error)
+	FindSimilar(ctx context.Context, property *entities.Property, limit int) ([]*entities.Property, error)
 	GetPopularityByLocation(ctx context.Context) ([]dtos.PairStringInt64, error)
+	FindFeatures(ctx context.Context, propertyID uuid.UUID) ([]string, error)
+	FindFeaturesForProperties(ctx context.Context, propertyIDs []uuid.UUID) (map[uuid.UUID][]string, error)
+	ReplaceFeatures(ctx context.Context, propertyID uuid.UUID, features []string) error
+	// HasTransactions reports whether transactions reference the property
+	// (deletion must then be refused instead of failing on the FK).
+	HasTransactions(ctx context.Context, propertyID uuid.UUID) (bool, error)
 }
 
 // PropertyMediaRepository interface
 type PropertyMediaRepository interface {
 	FindByPropertyID(ctx context.Context, propertyID uuid.UUID) ([]*entities.PropertyMedia, error)
+	FindByPropertyIDs(ctx context.Context, propertyIDs []uuid.UUID) (map[uuid.UUID][]*entities.PropertyMedia, error)
 	FindByID(ctx context.Context, id uuid.UUID) (*entities.PropertyMedia, error)
 	Save(ctx context.Context, media *entities.PropertyMedia) error
 	Update(ctx context.Context, media *entities.PropertyMedia) error
@@ -64,16 +98,16 @@ type FavoriteRepository interface {
 	Exists(ctx context.Context, userID, propertyID uuid.UUID) (bool, error)
 }
 
-// InquiryRepository interface
+// InquiryRepository interface. FindDetailed* return DTOs joined with the
+// property title and customer name/phone.
 type InquiryRepository interface {
 	FindByID(ctx context.Context, id uuid.UUID) (*entities.Inquiry, error)
-	FindByUserID(ctx context.Context, userID uuid.UUID, limit, offset int) ([]*entities.Inquiry, error)
+	FindDetailedByUserID(ctx context.Context, userID uuid.UUID, limit, offset int) ([]dtos.InquiryDTO, error)
 	CountByUserID(ctx context.Context, userID uuid.UUID) (int64, error)
-	FindByPropertyID(ctx context.Context, propertyID uuid.UUID, limit, offset int) ([]*entities.Inquiry, error)
+	FindDetailedByPropertyID(ctx context.Context, propertyID uuid.UUID, limit, offset int) ([]dtos.InquiryDTO, error)
 	CountByPropertyID(ctx context.Context, propertyID uuid.UUID) (int64, error)
-	FindByBrokerID(ctx context.Context, brokerID uuid.UUID, limit, offset int) ([]*entities.Inquiry, error)
+	FindDetailedByBrokerID(ctx context.Context, brokerID uuid.UUID, limit, offset int) ([]dtos.InquiryDTO, error)
 	CountByBrokerID(ctx context.Context, brokerID uuid.UUID) (int64, error)
-	FindAll(ctx context.Context, limit, offset int) ([]*entities.Inquiry, error)
 	CountAll(ctx context.Context) (int64, error)
 	GetByDay(ctx context.Context, days int) ([]dtos.PairStringInt64, error)
 	GetByBrokerByDay(ctx context.Context, brokerID uuid.UUID, days int) ([]dtos.PairStringInt64, error)
@@ -90,6 +124,7 @@ type PropertyViewRepository interface {
 	CountAll(ctx context.Context) (int64, error)
 	CountByBrokerID(ctx context.Context, brokerID uuid.UUID) (int64, error)
 	ViewsByDay(ctx context.Context, days int) ([]dtos.PairStringInt64, error)
+	ViewsByDayForBroker(ctx context.Context, brokerID uuid.UUID, days int) ([]dtos.PairStringInt64, error)
 	TopProperties(ctx context.Context, limit int) ([]dtos.TripleStringInt64, error)
 	TopPropertiesByBroker(ctx context.Context, brokerID uuid.UUID, limit int) ([]dtos.TripleStringInt64, error)
 }
@@ -101,10 +136,13 @@ type ContactEventRepository interface {
 	CountByType(ctx context.Context, contactType enums.ContactType, propertyID *uuid.UUID) (int64, error)
 	CountAllByType(ctx context.Context, contactType enums.ContactType) (int64, error)
 	CountByBrokerID(ctx context.Context, brokerID uuid.UUID, contactType enums.ContactType) (int64, error)
+	FindByBrokerID(ctx context.Context, brokerID uuid.UUID, limit, offset int) ([]*entities.ContactEvent, error)
 	EventsByDay(ctx context.Context, contactType enums.ContactType, days int) ([]dtos.PairStringInt64, error)
 }
 
-// MarketObservationRepository interface
+// MarketObservationRepository interface. Prices are stored as cents in the
+// entity (Money); DTO conversion to whole ETB happens above this layer,
+// except ComputeNeighborhoodStats which returns whole-ETB DTO values.
 type MarketObservationRepository interface {
 	FindByID(ctx context.Context, id uuid.UUID) (*entities.MarketObservation, error)
 	FindAll(ctx context.Context, limit, offset int) ([]*entities.MarketObservation, error)
@@ -128,6 +166,7 @@ type TransactionRepository interface {
 // AuditLogRepository interface
 type AuditLogRepository interface {
 	Save(ctx context.Context, log *entities.AuditLog) error
+	FindAll(ctx context.Context, limit, offset int) ([]*entities.AuditLog, error)
 	FindByUserID(ctx context.Context, userID uuid.UUID, limit, offset int) ([]*entities.AuditLog, error)
 	FindByEntity(ctx context.Context, entityType string, entityID uuid.UUID, limit, offset int) ([]*entities.AuditLog, error)
 	GetRegistrationsByDay(ctx context.Context, days int) ([]dtos.PairStringInt64, error)
@@ -135,35 +174,28 @@ type AuditLogRepository interface {
 
 // GameRepository interface
 type GameRepository interface {
-	GetCurrentRoundProperty(ctx context.Context) (*entities.Property, error)
+	// GetOrCreateCurrentRound returns today's active round and its property,
+	// creating the round (from a random AVAILABLE property) when needed.
+	// Returns (nil, nil, nil) when no published property exists.
+	GetOrCreateCurrentRound(ctx context.Context) (*entities.GameRound, *entities.Property, error)
+	FindRoundByID(ctx context.Context, id uuid.UUID) (*entities.GameRound, error)
 	FindGuessByRoundAndUser(ctx context.Context, roundID, userID uuid.UUID) (*entities.GameGuess, error)
 	SaveGuess(ctx context.Context, guess *entities.GameGuess) error
 	GetLeaderboard(ctx context.Context, limit int) ([]dtos.LeaderboardEntryDTO, error)
 	FindGuessesByUser(ctx context.Context, userID uuid.UUID) ([]*entities.GameGuess, error)
+	// GetUserRank returns rank (0 = no guesses), total points, guess count.
+	GetUserRank(ctx context.Context, userID uuid.UUID) (rank, points, guesses int, err error)
 }
 
 // DelalaContactRepository interface
 type DelalaContactRepository interface {
 	GetPrimary(ctx context.Context) (*entities.DelalaContact, error)
+	FindByUserID(ctx context.Context, userID uuid.UUID) (*entities.DelalaContact, error)
 	FindAll(ctx context.Context) ([]*entities.DelalaContact, error)
 	Save(ctx context.Context, contact *entities.DelalaContact) error
+	// UpsertForUser creates or updates the contact row for a broker user.
+	UpsertForUser(ctx context.Context, contact *entities.DelalaContact) error
 	Update(ctx context.Context, contact *entities.DelalaContact) error
 	DeleteByID(ctx context.Context, id uuid.UUID) error
 	SetPrimary(ctx context.Context, id uuid.UUID) error
-}
-
-// RepositoryFactory interface
-type RepositoryFactory interface {
-	UserRepository() UserRepository
-	PropertyRepository() PropertyRepository
-	PropertyMediaRepository() PropertyMediaRepository
-	FavoriteRepository() FavoriteRepository
-	InquiryRepository() InquiryRepository
-	PropertyViewRepository() PropertyViewRepository
-	ContactEventRepository() ContactEventRepository
-	MarketObservationRepository() MarketObservationRepository
-	TransactionRepository() TransactionRepository
-	AuditLogRepository() AuditLogRepository
-	GameRepository() GameRepository
-	DelalaContactRepository() DelalaContactRepository
 }

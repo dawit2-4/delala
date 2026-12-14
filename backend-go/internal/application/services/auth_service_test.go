@@ -22,7 +22,7 @@ func TestAuthService_RegisterCustomer(t *testing.T) {
 	passwordHasher := security.NewPasswordHasher()
 	jwtService := security.NewJWTService("test-secret", 15*time.Minute, 7*24*time.Hour)
 
-	authService := NewAuthService(userRepo, passwordHasher, jwtService, auditLogRepo, emailService)
+	authService := NewAuthService(userRepo, NewMockAuthCodeRepository(), NewMockRefreshTokenRepository(), passwordHasher, jwtService, auditLogRepo, emailService, AuthServiceOptions{CodePepper: "test-pepper"})
 
 	ctx := context.Background()
 	phone, _ := valueobjects.NewPhoneNumber("+251911223344")
@@ -53,7 +53,7 @@ func TestAuthService_RegisterCustomer_DuplicatePhone(t *testing.T) {
 	passwordHasher := security.NewPasswordHasher()
 	jwtService := security.NewJWTService("test-secret", 15*time.Minute, 7*24*time.Hour)
 
-	authService := NewAuthService(userRepo, passwordHasher, jwtService, auditLogRepo, emailService)
+	authService := NewAuthService(userRepo, NewMockAuthCodeRepository(), NewMockRefreshTokenRepository(), passwordHasher, jwtService, auditLogRepo, emailService, AuthServiceOptions{CodePepper: "test-pepper"})
 
 	ctx := context.Background()
 	phone, _ := valueobjects.NewPhoneNumber("+251911223344")
@@ -83,7 +83,7 @@ func TestAuthService_Login(t *testing.T) {
 	passwordHasher := security.NewPasswordHasher()
 	jwtService := security.NewJWTService("test-secret", 15*time.Minute, 7*24*time.Hour)
 
-	authService := NewAuthService(userRepo, passwordHasher, jwtService, auditLogRepo, emailService)
+	authService := NewAuthService(userRepo, NewMockAuthCodeRepository(), NewMockRefreshTokenRepository(), passwordHasher, jwtService, auditLogRepo, emailService, AuthServiceOptions{CodePepper: "test-pepper"})
 
 	ctx := context.Background()
 
@@ -120,7 +120,7 @@ func TestAuthService_Login_InvalidPassword(t *testing.T) {
 	passwordHasher := security.NewPasswordHasher()
 	jwtService := security.NewJWTService("test-secret", 15*time.Minute, 7*24*time.Hour)
 
-	authService := NewAuthService(userRepo, passwordHasher, jwtService, auditLogRepo, emailService)
+	authService := NewAuthService(userRepo, NewMockAuthCodeRepository(), NewMockRefreshTokenRepository(), passwordHasher, jwtService, auditLogRepo, emailService, AuthServiceOptions{CodePepper: "test-pepper"})
 
 	ctx := context.Background()
 
@@ -155,7 +155,7 @@ func TestAuthService_ChangePassword(t *testing.T) {
 	passwordHasher := security.NewPasswordHasher()
 	jwtService := security.NewJWTService("test-secret", 15*time.Minute, 7*24*time.Hour)
 
-	authService := NewAuthService(userRepo, passwordHasher, jwtService, auditLogRepo, emailService)
+	authService := NewAuthService(userRepo, NewMockAuthCodeRepository(), NewMockRefreshTokenRepository(), passwordHasher, jwtService, auditLogRepo, emailService, AuthServiceOptions{CodePepper: "test-pepper"})
 
 	ctx := context.Background()
 
@@ -204,7 +204,7 @@ func TestAuthService_RefreshTokens(t *testing.T) {
 	passwordHasher := security.NewPasswordHasher()
 	jwtService := security.NewJWTService("test-secret", 15*time.Minute, 7*24*time.Hour)
 
-	authService := NewAuthService(userRepo, passwordHasher, jwtService, auditLogRepo, emailService)
+	authService := NewAuthService(userRepo, NewMockAuthCodeRepository(), NewMockRefreshTokenRepository(), passwordHasher, jwtService, auditLogRepo, emailService, AuthServiceOptions{CodePepper: "test-pepper"})
 
 	ctx := context.Background()
 
@@ -251,7 +251,7 @@ func TestAuthService_Logout(t *testing.T) {
 	passwordHasher := security.NewPasswordHasher()
 	jwtService := security.NewJWTService("test-secret", 15*time.Minute, 7*24*time.Hour)
 
-	authService := NewAuthService(userRepo, passwordHasher, jwtService, auditLogRepo, emailService)
+	authService := NewAuthService(userRepo, NewMockAuthCodeRepository(), NewMockRefreshTokenRepository(), passwordHasher, jwtService, auditLogRepo, emailService, AuthServiceOptions{CodePepper: "test-pepper"})
 
 	ctx := context.Background()
 

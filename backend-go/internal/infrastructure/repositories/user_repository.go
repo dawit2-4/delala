@@ -27,7 +27,7 @@ func NewUserRepository(pool *pgxpool.Pool) *UserRepository {
 
 func (r *UserRepository) FindByID(ctx context.Context, id uuid.UUID) (*entities.User, error) {
 	query := `
-		SELECT id, full_name, phone_number, email, password_hash, role, is_active, created_at, updated_at
+		SELECT id, full_name, phone_number, email, password_hash, role, is_active, email_verified, created_at, updated_at
 		FROM users WHERE id = $1
 	`
 	row := r.pool.QueryRow(ctx, query, id)
@@ -36,7 +36,7 @@ func (r *UserRepository) FindByID(ctx context.Context, id uuid.UUID) (*entities.
 
 func (r *UserRepository) FindByPhoneNumber(ctx context.Context, phone valueobjects.PhoneNumber) (*entities.User, error) {
 	query := `
-		SELECT id, full_name, phone_number, email, password_hash, role, is_active, created_at, updated_at
+		SELECT id, full_name, phone_number, email, password_hash, role, is_active, email_verified, created_at, updated_at
 		FROM users WHERE phone_number = $1
 	`
 	row := r.pool.QueryRow(ctx, query, phone.Value())
@@ -45,7 +45,7 @@ func (r *UserRepository) FindByPhoneNumber(ctx context.Context, phone valueobjec
 
 func (r *UserRepository) FindByEmail(ctx context.Context, email valueobjects.Email) (*entities.User, error) {
 	query := `
-		SELECT id, full_name, phone_number, email, password_hash, role, is_active, created_at, updated_at
+		SELECT id, full_name, phone_number, email, password_hash, role, is_active, email_verified, created_at, updated_at
 		FROM users WHERE email = $1
 	`
 	row := r.pool.QueryRow(ctx, query, email.Value())
@@ -54,7 +54,7 @@ func (r *UserRepository) FindByEmail(ctx context.Context, email valueobjects.Ema
 
 func (r *UserRepository) FindByRole(ctx context.Context, role enums.UserRole) ([]*entities.User, error) {
 	query := `
-		SELECT id, full_name, phone_number, email, password_hash, role, is_active, created_at, updated_at
+		SELECT id, full_name, phone_number, email, password_hash, role, is_active, email_verified, created_at, updated_at
 		FROM users WHERE role = $1 ORDER BY created_at DESC
 	`
 	rows, err := r.pool.Query(ctx, query, role.String())
@@ -68,7 +68,7 @@ func (r *UserRepository) FindByRole(ctx context.Context, role enums.UserRole) ([
 
 func (r *UserRepository) FindAll(ctx context.Context, limit, offset int) ([]*entities.User, error) {
 	query := `
-		SELECT id, full_name, phone_number, email, password_hash, role, is_active, created_at, updated_at
+		SELECT id, full_name, phone_number, email, password_hash, role, is_active, email_verified, created_at, updated_at
 		FROM users ORDER BY created_at DESC LIMIT $1 OFFSET $2
 	`
 	rows, err := r.pool.Query(ctx, query, limit, offset)
@@ -89,13 +89,13 @@ func (r *UserRepository) CountByRole(ctx context.Context, role enums.UserRole) (
 
 func (r *UserRepository) Save(ctx context.Context, user *entities.User) error {
 	query := `
-		INSERT INTO users (id, full_name, phone_number, email, password_hash, role, is_active, created_at, updated_at)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+		INSERT INTO users (id, full_name, phone_number, email, password_hash, role, is_active, email_verified, created_at, updated_at)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
 	`
 	_, err := r.pool.Exec(ctx, query,
 		user.ID, user.FullName, user.PhoneNumber.Value(),
-		user.Email, user.PasswordHash, user.Role.String(),
-		user.IsActive, user.CreatedAt, user.UpdatedAt,
+		emailValue(user), user.PasswordHash, user.Role.String(),
+		user.IsActive, user.EmailVerified, user.CreatedAt, user.UpdatedAt,
 	)
 	if err != nil {
 		log.Error().Err(err).Msg("Failed to save user")
@@ -107,13 +107,13 @@ func (r *UserRepository) Save(ctx context.Context, user *entities.User) error {
 func (r *UserRepository) Update(ctx context.Context, user *entities.User) error {
 	query := `
 		UPDATE users SET full_name = $2, phone_number = $3, email = $4,
-			password_hash = $5, role = $6, is_active = $7, updated_at = $8
+			password_hash = $5, role = $6, is_active = $7, email_verified = $8, updated_at = $9
 		WHERE id = $1
 	`
 	_, err := r.pool.Exec(ctx, query,
 		user.ID, user.FullName, user.PhoneNumber.Value(),
-		user.Email, user.PasswordHash, user.Role.String(),
-		user.IsActive, user.UpdatedAt,
+		emailValue(user), user.PasswordHash, user.Role.String(),
+		user.IsActive, user.EmailVerified, user.UpdatedAt,
 	)
 	if err != nil {
 		log.Error().Err(err).Msg("Failed to update user")
@@ -151,7 +151,7 @@ func (r *UserRepository) CountAll(ctx context.Context) (int64, error) {
 
 func (r *UserRepository) GetRecent(ctx context.Context, limit int) ([]dtos.TripleString, error) {
 	query := `
-		SELECT id, full_name, phone_number, email, role, created_at
+		SELECT id, full_name, phone_number
 		FROM users ORDER BY created_at DESC LIMIT $1
 	`
 	rows, err := r.pool.Query(ctx, query, limit)
@@ -160,20 +160,28 @@ func (r *UserRepository) GetRecent(ctx context.Context, limit int) ([]dtos.Tripl
 	}
 	defer rows.Close()
 
-	var users []dtos.TripleString
+	users := []dtos.TripleString{}
 	for rows.Next() {
-		var id, fullName, phoneNumber, email, role, createdAt string
-		err := rows.Scan(&id, &fullName, &phoneNumber, &email, &role, &createdAt)
-		if err != nil {
+		var id uuid.UUID
+		var fullName, phoneNumber string
+		if err := rows.Scan(&id, &fullName, &phoneNumber); err != nil {
 			return nil, err
 		}
 		users = append(users, dtos.TripleString{
-			First:  id,
+			First:  id.String(),
 			Second: fullName,
 			Third:  phoneNumber,
 		})
 	}
 	return users, rows.Err()
+}
+
+func emailValue(user *entities.User) *string {
+	if user.Email == nil {
+		return nil
+	}
+	value := user.Email.Value()
+	return &value
 }
 
 func (r *UserRepository) scanUser(row pgx.Row) (*entities.User, error) {
@@ -184,7 +192,7 @@ func (r *UserRepository) scanUser(row pgx.Row) (*entities.User, error) {
 
 	err := row.Scan(
 		&user.ID, &user.FullName, &phoneStr, &email,
-		&user.PasswordHash, &roleStr, &user.IsActive,
+		&user.PasswordHash, &roleStr, &user.IsActive, &user.EmailVerified,
 		&user.CreatedAt, &user.UpdatedAt,
 	)
 	if err != nil {
@@ -218,7 +226,7 @@ func (r *UserRepository) scanUser(row pgx.Row) (*entities.User, error) {
 }
 
 func (r *UserRepository) scanUsers(rows pgx.Rows) ([]*entities.User, error) {
-	var users []*entities.User
+	users := []*entities.User{}
 	for rows.Next() {
 		user, err := r.scanUser(rows)
 		if err != nil {

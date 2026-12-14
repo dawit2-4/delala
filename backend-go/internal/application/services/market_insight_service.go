@@ -5,7 +5,6 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/rs/zerolog/log"
 
 	"delala-backend/internal/application/dtos"
 	"delala-backend/internal/application/ports"
@@ -35,6 +34,9 @@ func (s *MarketInsightService) GetAll(ctx context.Context) ([]*entities.MarketOb
 	if err != nil {
 		return nil, errors.NewDatabaseError("failed to find market observations", err)
 	}
+	if observations == nil {
+		observations = []*entities.MarketObservation{}
+	}
 	return observations, nil
 }
 
@@ -43,10 +45,13 @@ func (s *MarketInsightService) GetNeighborhoodStats(ctx context.Context) ([]dtos
 	if err != nil {
 		return nil, errors.NewDatabaseError("failed to compute neighborhood stats", err)
 	}
+	if stats == nil {
+		stats = []dtos.NeighborhoodStatDTO{}
+	}
 	return stats, nil
 }
 
-func (s *MarketInsightService) Create(ctx context.Context, req dtos.CreateMarketObservationRequest) (*entities.MarketObservation, error) {
+func (s *MarketInsightService) Create(ctx context.Context, actorID uuid.UUID, req dtos.CreateMarketObservationRequest) (*entities.MarketObservation, error) {
 	observationDate, err := time.Parse("2006-01-02", req.ObservationDate)
 	if err != nil {
 		return nil, errors.NewValidationError("invalid observation date format")
@@ -63,7 +68,7 @@ func (s *MarketInsightService) Create(ctx context.Context, req dtos.CreateMarket
 
 	var priceEtb *valueobjects.Money
 	if req.PriceEtb != nil {
-		money := valueobjects.NewMoney(*req.PriceEtb)
+		money := valueobjects.MoneyFromWholeETB(*req.PriceEtb)
 		priceEtb = &money
 	}
 
@@ -84,19 +89,19 @@ func (s *MarketInsightService) Create(ctx context.Context, req dtos.CreateMarket
 	}
 
 	// Log audit
-	s.logAudit(ctx, nil, "CREATE_MARKET_OBSERVATION", "market_observation", &observation.ID, nil, map[string]interface{}{
-		"neighborhood":      observation.Neighborhood,
-		"property_type":     propertyType,
-		"price_etb":         priceEtb,
-		"area_sqm":          req.AreaSqm,
-		"observation_date":  req.ObservationDate,
+	writeAudit(ctx, s.auditLogRepo, &actorID, "CREATE_MARKET_OBSERVATION", "market_observation", &observation.ID, nil, map[string]interface{}{
+		"neighborhood":       observation.Neighborhood,
+		"property_type":      propertyType,
+		"price_etb":          req.PriceEtb,
+		"area_sqm":           req.AreaSqm,
+		"observation_date":   req.ObservationDate,
 		"source_description": req.SourceDescription,
 	}, "", "")
 
 	return observation, nil
 }
 
-func (s *MarketInsightService) Update(ctx context.Context, id uuid.UUID, req dtos.CreateMarketObservationRequest) error {
+func (s *MarketInsightService) Update(ctx context.Context, actorID, id uuid.UUID, req dtos.CreateMarketObservationRequest) error {
 	observation, err := s.marketObsRepo.FindByID(ctx, id)
 	if err != nil {
 		return errors.NewDatabaseError("failed to find market observation", err)
@@ -121,7 +126,7 @@ func (s *MarketInsightService) Update(ctx context.Context, id uuid.UUID, req dto
 
 	var priceEtb *valueobjects.Money
 	if req.PriceEtb != nil {
-		money := valueobjects.NewMoney(*req.PriceEtb)
+		money := valueobjects.MoneyFromWholeETB(*req.PriceEtb)
 		priceEtb = &money
 	}
 
@@ -137,19 +142,19 @@ func (s *MarketInsightService) Update(ctx context.Context, id uuid.UUID, req dto
 	}
 
 	// Log audit
-	s.logAudit(ctx, nil, "UPDATE_MARKET_OBSERVATION", "market_observation", &id, nil, map[string]interface{}{
-		"neighborhood":      observation.Neighborhood,
-		"property_type":     propertyType,
-		"price_etb":         priceEtb,
-		"area_sqm":          req.AreaSqm,
-		"observation_date":  req.ObservationDate,
+	writeAudit(ctx, s.auditLogRepo, &actorID, "UPDATE_MARKET_OBSERVATION", "market_observation", &id, nil, map[string]interface{}{
+		"neighborhood":       observation.Neighborhood,
+		"property_type":      propertyType,
+		"price_etb":          req.PriceEtb,
+		"area_sqm":           req.AreaSqm,
+		"observation_date":   req.ObservationDate,
 		"source_description": req.SourceDescription,
 	}, "", "")
 
 	return nil
 }
 
-func (s *MarketInsightService) DeleteByID(ctx context.Context, id uuid.UUID) error {
+func (s *MarketInsightService) DeleteByID(ctx context.Context, actorID, id uuid.UUID) error {
 	observation, err := s.marketObsRepo.FindByID(ctx, id)
 	if err != nil {
 		return errors.NewDatabaseError("failed to find market observation", err)
@@ -163,7 +168,7 @@ func (s *MarketInsightService) DeleteByID(ctx context.Context, id uuid.UUID) err
 	}
 
 	// Log audit
-	s.logAudit(ctx, nil, "DELETE_MARKET_OBSERVATION", "market_observation", &id, map[string]interface{}{
+	writeAudit(ctx, s.auditLogRepo, &actorID, "DELETE_MARKET_OBSERVATION", "market_observation", &id, map[string]interface{}{
 		"neighborhood": observation.Neighborhood,
 	}, nil, "", "")
 
@@ -178,7 +183,7 @@ func (s *MarketInsightService) GetPriceTrends(ctx context.Context, neighborhood 
 
 	// Filter by property type if provided
 	if propertyType != nil {
-		var filtered []*entities.MarketObservation
+		filtered := []*entities.MarketObservation{}
 		for _, obs := range observations {
 			if obs.PropertyType != nil && *obs.PropertyType == *propertyType {
 				filtered = append(filtered, obs)
@@ -187,11 +192,11 @@ func (s *MarketInsightService) GetPriceTrends(ctx context.Context, neighborhood 
 		observations = filtered
 	}
 
-	var result []dtos.MarketObservationDTO
+	result := []dtos.MarketObservationDTO{}
 	for _, obs := range observations {
 		var priceEtb *int64
 		if obs.PriceEtb != nil {
-			val := obs.PriceEtb.Cents()
+			val := obs.PriceEtb.ETBWhole()
 			priceEtb = &val
 		}
 		var propType *string
@@ -214,21 +219,4 @@ func (s *MarketInsightService) GetPriceTrends(ctx context.Context, neighborhood 
 	return result, nil
 }
 
-func (s *MarketInsightService) logAudit(ctx context.Context, userID *uuid.UUID, action, entityType string, entityID *uuid.UUID, oldValues, newValues interface{}, ipAddress, userAgent string) {
-	auditLog := &entities.AuditLog{
-		ID:        uuid.New(),
-		UserID:    userID,
-		Action:    action,
-		EntityType: entityType,
-		EntityID:  entityID,
-		OldValues: "{}",
-		NewValues: "{}",
-		IPAddress: ipAddress,
-		UserAgent: userAgent,
-		CreatedAt: time.Now(),
-	}
-
-	if err := s.auditLogRepo.Save(ctx, auditLog); err != nil {
-		log.Error().Err(err).Msg("Failed to save audit log")
-	}
-}
+var _ ports.MarketInsightService = (*MarketInsightService)(nil)

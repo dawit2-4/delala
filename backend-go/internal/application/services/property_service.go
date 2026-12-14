@@ -2,6 +2,11 @@ package services
 
 import (
 	"context"
+	"fmt"
+	"net/http"
+	"net/url"
+	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -15,75 +20,111 @@ import (
 	"delala-backend/internal/domain/valueobjects"
 )
 
+// MaxUploadBytes is the per-file media upload limit (10 MiB).
+const MaxUploadBytes = 10 << 20
+
+// allowedUploadTypes maps sniffed content types to file extensions.
+var allowedUploadTypes = map[string]string{
+	"image/jpeg": ".jpg",
+	"image/png":  ".png",
+	"image/webp": ".webp",
+	"image/gif":  ".gif",
+	"video/mp4":  ".mp4",
+	"video/webm": ".webm",
+}
+
 type PropertyService struct {
-	propertyRepo     ports.PropertyRepository
+	propertyRepo      ports.PropertyRepository
 	propertyMediaRepo ports.PropertyMediaRepository
-	userRepo         ports.UserRepository
-	cloudinary       ports.CloudinaryService
-	auditLogRepo     ports.AuditLogRepository
+	propertyViewRepo  ports.PropertyViewRepository
+	userRepo          ports.UserRepository
+	storage           ports.MediaStorage
+	auditLogRepo      ports.AuditLogRepository
 }
 
 func NewPropertyService(
 	propertyRepo ports.PropertyRepository,
 	propertyMediaRepo ports.PropertyMediaRepository,
+	propertyViewRepo ports.PropertyViewRepository,
 	userRepo ports.UserRepository,
-	cloudinary ports.CloudinaryService,
+	storage ports.MediaStorage,
 	auditLogRepo ports.AuditLogRepository,
 ) *PropertyService {
 	return &PropertyService{
 		propertyRepo:      propertyRepo,
 		propertyMediaRepo: propertyMediaRepo,
+		propertyViewRepo:  propertyViewRepo,
 		userRepo:          userRepo,
-		cloudinary:        cloudinary,
+		storage:           storage,
 		auditLogRepo:      auditLogRepo,
 	}
 }
 
 func (s *PropertyService) List(ctx context.Context, filters dtos.PropertyFilters, page, pageSize int) (*ports.PaginatedResult, error) {
-	limit := pageSize
-	offset := (page - 1) * pageSize
-
-	properties, err := s.propertyRepo.FindAll(ctx, filters, limit, offset)
+	properties, err := s.propertyRepo.FindAll(ctx, filters, pageSize, (page-1)*pageSize)
 	if err != nil {
 		return nil, errors.NewDatabaseError("failed to find properties", err)
 	}
-
 	total, err := s.propertyRepo.Count(ctx, filters)
 	if err != nil {
 		return nil, errors.NewDatabaseError("failed to count properties", err)
 	}
-
-	// Get media and features for each property
-	var items []*ports.PropertyWithMedia
-	for _, prop := range properties {
-		media, err := s.propertyMediaRepo.FindByPropertyID(ctx, prop.ID)
-		if err != nil {
-			log.Error().Err(err).Str("property_id", prop.ID.String()).Msg("Failed to get property media")
-			media = []*entities.PropertyMedia{}
-		}
-
-		features, err := s.getPropertyFeatures(ctx, prop.ID)
-		if err != nil {
-			log.Error().Err(err).Str("property_id", prop.ID.String()).Msg("Failed to get property features")
-			features = []string{}
-		}
-
-		items = append(items, &ports.PropertyWithMedia{
-			Property: prop,
-			Media:    media,
-			Features: features,
-		})
+	items, err := s.withMedia(ctx, properties)
+	if err != nil {
+		return nil, err
 	}
-
-	return &ports.PaginatedResult{
-		Items:    items,
-		Total:    total,
-		Page:     page,
-		PageSize: pageSize,
-	}, nil
+	return &ports.PaginatedResult{Items: items, Total: total, Page: page, PageSize: pageSize}, nil
 }
 
-func (s *PropertyService) GetByID(ctx context.Context, id uuid.UUID) (*ports.PropertyWithMedia, error) {
+// withMedia batch-loads media and features for a page of properties.
+func (s *PropertyService) withMedia(ctx context.Context, properties []*entities.Property) ([]*ports.PropertyWithMedia, error) {
+	items := make([]*ports.PropertyWithMedia, 0, len(properties))
+	if len(properties) == 0 {
+		return items, nil
+	}
+	ids := make([]uuid.UUID, len(properties))
+	for i, property := range properties {
+		ids[i] = property.ID
+	}
+	mediaByProperty, err := s.propertyMediaRepo.FindByPropertyIDs(ctx, ids)
+	if err != nil {
+		return nil, errors.NewDatabaseError("failed to load property media", err)
+	}
+	featuresByProperty, err := s.propertyRepo.FindFeaturesForProperties(ctx, ids)
+	if err != nil {
+		return nil, errors.NewDatabaseError("failed to load property features", err)
+	}
+	for _, property := range properties {
+		media := mediaByProperty[property.ID]
+		if media == nil {
+			media = []*entities.PropertyMedia{}
+		}
+		features := featuresByProperty[property.ID]
+		if features == nil {
+			features = []string{}
+		}
+		items = append(items, &ports.PropertyWithMedia{
+			Property: property, Media: media, Features: features,
+		})
+	}
+	return items, nil
+}
+
+func (s *PropertyService) GetByID(ctx context.Context, id uuid.UUID, viewerID *uuid.UUID, viewerRole string) (*ports.PropertyWithMedia, error) {
+	property, err := s.findVisible(ctx, id, viewerID, viewerRole)
+	if err != nil {
+		return nil, err
+	}
+	items, err := s.withMedia(ctx, []*entities.Property{property})
+	if err != nil {
+		return nil, err
+	}
+	return items[0], nil
+}
+
+// findVisible returns the property unless it is an unpublished draft the
+// viewer may not see (drafts 404 for everyone but owner/admin).
+func (s *PropertyService) findVisible(ctx context.Context, id uuid.UUID, viewerID *uuid.UUID, viewerRole string) (*entities.Property, error) {
 	property, err := s.propertyRepo.FindByID(ctx, id)
 	if err != nil {
 		return nil, errors.NewDatabaseError("failed to find property", err)
@@ -91,28 +132,53 @@ func (s *PropertyService) GetByID(ctx context.Context, id uuid.UUID) (*ports.Pro
 	if property == nil {
 		return nil, errors.NewNotFoundError("property not found")
 	}
-
-	media, err := s.propertyMediaRepo.FindByPropertyID(ctx, id)
-	if err != nil {
-		log.Error().Err(err).Str("property_id", id.String()).Msg("Failed to get property media")
-		media = []*entities.PropertyMedia{}
+	if property.Status == enums.PropertyStatusInactive {
+		isOwner := viewerID != nil && *viewerID == property.BrokerID
+		if !isOwner && viewerRole != enums.UserRoleSuperAdmin.String() {
+			return nil, errors.NewNotFoundError("property not found")
+		}
 	}
+	return property, nil
+}
 
-	features, err := s.getPropertyFeatures(ctx, id)
+func (s *PropertyService) findOwned(ctx context.Context, id, brokerID uuid.UUID) (*entities.Property, error) {
+	property, err := s.propertyRepo.FindByID(ctx, id)
 	if err != nil {
-		log.Error().Err(err).Str("property_id", id.String()).Msg("Failed to get property features")
-		features = []string{}
+		return nil, errors.NewDatabaseError("failed to find property", err)
 	}
+	if property == nil {
+		return nil, errors.NewNotFoundError("property not found")
+	}
+	if property.BrokerID != brokerID {
+		return nil, errors.NewForbiddenError("you can only manage your own properties")
+	}
+	return property, nil
+}
 
-	return &ports.PropertyWithMedia{
-		Property: property,
-		Media:    media,
-		Features: features,
-	}, nil
+func validateFeatures(features []string) ([]string, error) {
+	if len(features) > 30 {
+		return nil, errors.NewValidationError("at most 30 features are allowed")
+	}
+	seen := make(map[string]bool, len(features))
+	cleaned := make([]string, 0, len(features))
+	for _, feature := range features {
+		feature = strings.TrimSpace(feature)
+		if feature == "" {
+			continue
+		}
+		if len(feature) > 100 {
+			return nil, errors.NewValidationError("each feature must be at most 100 characters")
+		}
+		if seen[feature] {
+			continue
+		}
+		seen[feature] = true
+		cleaned = append(cleaned, feature)
+	}
+	return cleaned, nil
 }
 
 func (s *PropertyService) Create(ctx context.Context, brokerID uuid.UUID, req dtos.CreatePropertyRequest) (*ports.PropertyWithMedia, error) {
-	// Verify broker exists and has DELALA role
 	broker, err := s.userRepo.FindByID(ctx, brokerID)
 	if err != nil {
 		return nil, errors.NewDatabaseError("failed to find broker", err)
@@ -120,96 +186,86 @@ func (s *PropertyService) Create(ctx context.Context, brokerID uuid.UUID, req dt
 	if broker == nil {
 		return nil, errors.NewNotFoundError("broker not found")
 	}
-	if broker.Role != enums.UserRoleDelala {
+	if broker.Role != enums.UserRoleDelala && broker.Role != enums.UserRoleSuperAdmin {
 		return nil, errors.NewForbiddenError("only delalas can create properties")
 	}
+	if !broker.IsActive {
+		return nil, errors.NewForbiddenError("account is deactivated")
+	}
 
-	// Parse enums
 	propertyType, err := enums.ParsePropertyType(req.PropertyType)
 	if err != nil {
 		return nil, errors.NewValidationError(err.Error())
 	}
-
-	status, err := enums.ParsePropertyStatus(req.Status)
+	status := enums.PropertyStatusInactive // draft by default
+	if req.Status != "" {
+		status, err = enums.ParsePropertyStatus(req.Status)
+		if err != nil {
+			return nil, errors.NewValidationError(err.Error())
+		}
+	}
+	currency := strings.ToUpper(strings.TrimSpace(req.Currency))
+	if currency == "" {
+		currency = "ETB"
+	}
+	features, err := validateFeatures(req.Features)
 	if err != nil {
-		return nil, errors.NewValidationError(err.Error())
+		return nil, err
 	}
 
-	// Create property
 	now := time.Now()
 	property := &entities.Property{
 		ID:            uuid.New(),
 		BrokerID:      brokerID,
-		Title:         req.Title,
+		Title:         strings.TrimSpace(req.Title),
 		Description:   req.Description,
 		PropertyType:  propertyType,
-		PriceEtb:      valueobjects.MoneyFromETB(float64(req.PriceEtb)),
-		Currency:      req.Currency,
-		Location:      req.Location,
-		Neighborhood:  req.Neighborhood,
-		City:          req.City,
+		PriceEtb:      valueobjects.MoneyFromWholeETB(req.PriceEtb),
+		Currency:      currency,
+		Location:      strings.TrimSpace(req.Location),
+		Neighborhood:  strings.TrimSpace(req.Neighborhood),
+		City:          strings.TrimSpace(req.City),
 		AreaSqm:       req.AreaSqm,
 		Bedrooms:      req.Bedrooms,
 		Bathrooms:     req.Bathrooms,
 		ParkingSpaces: req.ParkingSpaces,
 		Status:        status,
-		IsFeatured:    req.IsFeatured,
+		IsFeatured:    false, // only an admin can feature a property
 		CreatedAt:     now,
 		UpdatedAt:     now,
 	}
-
 	if err := s.propertyRepo.Save(ctx, property); err != nil {
 		return nil, errors.NewDatabaseError("failed to save property", err)
 	}
-
-	// Save features
-	if len(req.Features) > 0 {
-		if err := s.savePropertyFeatures(ctx, property.ID, req.Features); err != nil {
-			log.Error().Err(err).Msg("Failed to save property features")
+	if len(features) > 0 {
+		if err := s.propertyRepo.ReplaceFeatures(ctx, property.ID, features); err != nil {
+			return nil, errors.NewDatabaseError("failed to save property features", err)
 		}
 	}
 
-	// Log audit
-	s.logAudit(ctx, &brokerID, "CREATE_PROPERTY", "property", &property.ID, nil, map[string]interface{}{
-		"title":        property.Title,
-		"property_type": property.PropertyType.String(),
-		"price_etb":     property.PriceEtb.Cents(),
-	}, "", "")
+	writeAudit(ctx, s.auditLogRepo, &brokerID, "CREATE_PROPERTY", "property", &property.ID, nil,
+		map[string]interface{}{
+			"title": property.Title, "property_type": property.PropertyType.String(),
+			"price_etb": property.PriceEtb.ETBWhole(), "status": property.Status.String(),
+		}, "", "")
 
 	return &ports.PropertyWithMedia{
-		Property: property,
-		Media:    []*entities.PropertyMedia{},
-		Features: req.Features,
+		Property: property, Media: []*entities.PropertyMedia{}, Features: features,
 	}, nil
 }
 
 func (s *PropertyService) Update(ctx context.Context, id, brokerID uuid.UUID, req dtos.UpdatePropertyRequest) (*ports.PropertyWithMedia, error) {
-	property, err := s.propertyRepo.FindByID(ctx, id)
+	property, err := s.findOwned(ctx, id, brokerID)
 	if err != nil {
-		return nil, errors.NewDatabaseError("failed to find property", err)
+		return nil, err
 	}
-	if property == nil {
-		return nil, errors.NewNotFoundError("property not found")
-	}
-
-	// Verify ownership
-	if property.BrokerID != brokerID {
-		return nil, errors.NewForbiddenError("you can only update your own properties")
-	}
-
-	// Store old values for audit
 	oldValues := map[string]interface{}{
-		"title":         property.Title,
-		"description":   property.Description,
-		"property_type": property.PropertyType.String(),
-		"price_etb":     property.PriceEtb.Cents(),
-		"status":        property.Status.String(),
-		"is_featured":   property.IsFeatured,
+		"title": property.Title, "price_etb": property.PriceEtb.ETBWhole(),
+		"status": property.Status.String(),
 	}
 
-	// Update fields
 	if req.Title != nil {
-		property.Title = *req.Title
+		property.Title = strings.TrimSpace(*req.Title)
 	}
 	if req.Description != nil {
 		property.Description = *req.Description
@@ -222,19 +278,19 @@ func (s *PropertyService) Update(ctx context.Context, id, brokerID uuid.UUID, re
 		property.PropertyType = pt
 	}
 	if req.PriceEtb != nil {
-		property.PriceEtb = valueobjects.MoneyFromETB(float64(*req.PriceEtb))
+		property.PriceEtb = valueobjects.MoneyFromWholeETB(*req.PriceEtb)
 	}
 	if req.Currency != nil {
-		property.Currency = *req.Currency
+		property.Currency = strings.ToUpper(strings.TrimSpace(*req.Currency))
 	}
 	if req.Location != nil {
-		property.Location = *req.Location
+		property.Location = strings.TrimSpace(*req.Location)
 	}
 	if req.Neighborhood != nil {
-		property.Neighborhood = *req.Neighborhood
+		property.Neighborhood = strings.TrimSpace(*req.Neighborhood)
 	}
 	if req.City != nil {
-		property.City = *req.City
+		property.City = strings.TrimSpace(*req.City)
 	}
 	if req.AreaSqm != nil {
 		property.AreaSqm = *req.AreaSqm
@@ -255,70 +311,76 @@ func (s *PropertyService) Update(ctx context.Context, id, brokerID uuid.UUID, re
 		}
 		property.Status = status
 	}
-	if req.IsFeatured != nil {
-		property.IsFeatured = *req.IsFeatured
-	}
-
+	// req.IsFeatured is intentionally ignored: featuring is admin-only.
 	property.UpdatedAt = time.Now()
 
 	if err := s.propertyRepo.Update(ctx, property); err != nil {
 		return nil, errors.NewDatabaseError("failed to update property", err)
 	}
-
-	// Update features if provided
 	if req.Features != nil {
-		if err := s.savePropertyFeatures(ctx, property.ID, *req.Features); err != nil {
-			log.Error().Err(err).Msg("Failed to update property features")
+		features, err := validateFeatures(*req.Features)
+		if err != nil {
+			return nil, err
+		}
+		if err := s.propertyRepo.ReplaceFeatures(ctx, property.ID, features); err != nil {
+			return nil, errors.NewDatabaseError("failed to update property features", err)
 		}
 	}
 
-	// Prepare new values for audit
-	newValues := map[string]interface{}{
-		"title":         property.Title,
-		"description":   property.Description,
-		"property_type": property.PropertyType.String(),
-		"price_etb":     property.PriceEtb.Cents(),
-		"status":        property.Status.String(),
-		"is_featured":   property.IsFeatured,
+	writeAudit(ctx, s.auditLogRepo, &brokerID, "UPDATE_PROPERTY", "property", &property.ID,
+		oldValues, map[string]interface{}{
+			"title": property.Title, "price_etb": property.PriceEtb.ETBWhole(),
+			"status": property.Status.String(),
+		}, "", "")
+
+	return s.GetByID(ctx, id, &brokerID, "")
+}
+
+func (s *PropertyService) UpdateStatus(ctx context.Context, id, brokerID uuid.UUID, status enums.PropertyStatus) (*ports.PropertyWithMedia, error) {
+	property, err := s.findOwned(ctx, id, brokerID)
+	if err != nil {
+		return nil, err
 	}
-
-	// Log audit
-	s.logAudit(ctx, &brokerID, "UPDATE_PROPERTY", "property", &property.ID, oldValues, newValues, "", "")
-
-	// Get media and features
-	media, _ := s.propertyMediaRepo.FindByPropertyID(ctx, id)
-	features, _ := s.getPropertyFeatures(ctx, id)
-
-	return &ports.PropertyWithMedia{
-		Property: property,
-		Media:    media,
-		Features: features,
-	}, nil
+	oldStatus := property.Status
+	property.Status = status
+	property.UpdatedAt = time.Now()
+	if err := s.propertyRepo.Update(ctx, property); err != nil {
+		return nil, errors.NewDatabaseError("failed to update property status", err)
+	}
+	writeAudit(ctx, s.auditLogRepo, &brokerID, "UPDATE_PROPERTY_STATUS", "property", &property.ID,
+		map[string]interface{}{"status": oldStatus.String()},
+		map[string]interface{}{"status": status.String()}, "", "")
+	return s.GetByID(ctx, id, &brokerID, "")
 }
 
 func (s *PropertyService) DeleteByID(ctx context.Context, id, brokerID uuid.UUID) error {
-	property, err := s.propertyRepo.FindByID(ctx, id)
+	property, err := s.findOwned(ctx, id, brokerID)
 	if err != nil {
-		return errors.NewDatabaseError("failed to find property", err)
+		return err
 	}
-	if property == nil {
-		return errors.NewNotFoundError("property not found")
-	}
+	return s.deleteProperty(ctx, property, brokerID, "DELETE_PROPERTY")
+}
 
-	// Verify ownership
-	if property.BrokerID != brokerID {
-		return errors.NewForbiddenError("you can only delete your own properties")
+// deleteProperty is shared by owner and admin deletion.
+func (s *PropertyService) deleteProperty(ctx context.Context, property *entities.Property, actorID uuid.UUID, action string) error {
+	hasTransactions, err := s.propertyRepo.HasTransactions(ctx, property.ID)
+	if err != nil {
+		return errors.NewDatabaseError("failed to check property transactions", err)
 	}
-
-	if err := s.propertyRepo.DeleteByID(ctx, id); err != nil {
+	if hasTransactions {
+		return errors.NewConflictError("property has transactions and cannot be deleted")
+	}
+	media, _ := s.propertyMediaRepo.FindByPropertyID(ctx, property.ID)
+	if err := s.propertyRepo.DeleteByID(ctx, property.ID); err != nil {
 		return errors.NewDatabaseError("failed to delete property", err)
 	}
-
-	// Log audit
-	s.logAudit(ctx, &brokerID, "DELETE_PROPERTY", "property", &id, map[string]interface{}{
-		"title": property.Title,
-	}, nil, "", "")
-
+	for _, item := range media {
+		if err := s.storage.Delete(ctx, item.MediaURL); err != nil {
+			log.Error().Err(err).Msg("Failed to delete stored media file")
+		}
+	}
+	writeAudit(ctx, s.auditLogRepo, &actorID, action, "property", &property.ID,
+		map[string]interface{}{"title": property.Title}, nil, "", "")
 	return nil
 }
 
@@ -327,126 +389,166 @@ func (s *PropertyService) GetFeatured(ctx context.Context, limit int) ([]*ports.
 	if err != nil {
 		return nil, errors.NewDatabaseError("failed to find featured properties", err)
 	}
-
-	var items []*ports.PropertyWithMedia
-	for _, prop := range properties {
-		media, _ := s.propertyMediaRepo.FindByPropertyID(ctx, prop.ID)
-		features, _ := s.getPropertyFeatures(ctx, prop.ID)
-		items = append(items, &ports.PropertyWithMedia{
-			Property: prop,
-			Media:    media,
-			Features: features,
-		})
-	}
-
-	return items, nil
+	return s.withMedia(ctx, properties)
 }
 
 func (s *PropertyService) GetByBrokerID(ctx context.Context, brokerID uuid.UUID, filters dtos.PropertyFilters, page, pageSize int) ([]*ports.PropertyWithMedia, error) {
-	limit := pageSize
-	offset := (page - 1) * pageSize
-
-	properties, err := s.propertyRepo.FindByBrokerID(ctx, brokerID, filters, limit, offset)
+	properties, err := s.propertyRepo.FindByBrokerID(ctx, brokerID, filters, pageSize, (page-1)*pageSize)
 	if err != nil {
 		return nil, errors.NewDatabaseError("failed to find broker properties", err)
 	}
-
-	var items []*ports.PropertyWithMedia
-	for _, prop := range properties {
-		media, _ := s.propertyMediaRepo.FindByPropertyID(ctx, prop.ID)
-		features, _ := s.getPropertyFeatures(ctx, prop.ID)
-		items = append(items, &ports.PropertyWithMedia{
-			Property: prop,
-			Media:    media,
-			Features: features,
-		})
-	}
-
-	return items, nil
+	return s.withMedia(ctx, properties)
 }
 
 func (s *PropertyService) CountByBrokerID(ctx context.Context, brokerID uuid.UUID, filters dtos.PropertyFilters) (int64, error) {
 	return s.propertyRepo.CountByBrokerID(ctx, brokerID, filters)
 }
 
-func (s *PropertyService) GetSimilar(ctx context.Context, propertyID, brokerID uuid.UUID, limit int) ([]*ports.PropertyWithMedia, error) {
-	properties, err := s.propertyRepo.FindSimilar(ctx, propertyID, brokerID, limit)
+func (s *PropertyService) GetSimilar(ctx context.Context, propertyID uuid.UUID, limit int) ([]*ports.PropertyWithMedia, error) {
+	property, err := s.findVisible(ctx, propertyID, nil, "")
+	if err != nil {
+		return nil, err
+	}
+	properties, err := s.propertyRepo.FindSimilar(ctx, property, limit)
 	if err != nil {
 		return nil, errors.NewDatabaseError("failed to find similar properties", err)
 	}
+	return s.withMedia(ctx, properties)
+}
 
-	var items []*ports.PropertyWithMedia
-	for _, prop := range properties {
-		media, _ := s.propertyMediaRepo.FindByPropertyID(ctx, prop.ID)
-		features, _ := s.getPropertyFeatures(ctx, prop.ID)
-		items = append(items, &ports.PropertyWithMedia{
-			Property: prop,
-			Media:    media,
-			Features: features,
-		})
+func (s *PropertyService) IncrementViews(ctx context.Context, propertyID uuid.UUID, viewerID *uuid.UUID, sessionID *string) error {
+	if _, err := s.findVisible(ctx, propertyID, viewerID, ""); err != nil {
+		return err
 	}
-
-	return items, nil
+	view := &entities.PropertyView{
+		ID:                uuid.New(),
+		PropertyID:        propertyID,
+		UserID:            viewerID,
+		SessionIdentifier: sessionID,
+		CreatedAt:         time.Now(),
+	}
+	if err := s.propertyViewRepo.Save(ctx, view); err != nil {
+		return errors.NewDatabaseError("failed to record view", err)
+	}
+	return nil
 }
 
-func (s *PropertyService) IncrementViews(ctx context.Context, propertyID uuid.UUID) error {
-	return s.propertyRepo.IncrementViews(ctx, propertyID)
+func validateMediaURL(raw string) error {
+	if strings.HasPrefix(raw, "/uploads/") {
+		return nil
+	}
+	parsed, err := url.Parse(raw)
+	if err != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.Host == "" {
+		return errors.NewValidationError("mediaUrl must be an http(s) URL or an uploaded file path")
+	}
+	return nil
 }
 
-func (s *PropertyService) UploadMedia(ctx context.Context, propertyID uuid.UUID, req dtos.UploadMediaRequest) (*entities.PropertyMedia, error) {
-	// Verify property exists
-	property, err := s.propertyRepo.FindByID(ctx, propertyID)
+func (s *PropertyService) nextDisplayOrder(ctx context.Context, propertyID uuid.UUID, requested *int) (int, error) {
+	if requested != nil {
+		return *requested, nil
+	}
+	media, err := s.propertyMediaRepo.FindByPropertyID(ctx, propertyID)
 	if err != nil {
-		return nil, errors.NewDatabaseError("failed to find property", err)
+		return 0, errors.NewDatabaseError("failed to get existing media", err)
 	}
-	if property == nil {
-		return nil, errors.NewNotFoundError("property not found")
-	}
+	return len(media), nil
+}
 
+func (s *PropertyService) UploadMedia(ctx context.Context, brokerID, propertyID uuid.UUID, req dtos.UploadMediaRequest) (*entities.PropertyMedia, error) {
+	if _, err := s.findOwned(ctx, propertyID, brokerID); err != nil {
+		return nil, err
+	}
 	mediaType, err := enums.ParseMediaType(req.MediaType)
 	if err != nil {
 		return nil, errors.NewValidationError(err.Error())
 	}
-
-	// Get current max display order
-	media, err := s.propertyMediaRepo.FindByPropertyID(ctx, propertyID)
+	if err := validateMediaURL(req.MediaURL); err != nil {
+		return nil, err
+	}
+	if req.ThumbnailURL != nil && *req.ThumbnailURL != "" {
+		if err := validateMediaURL(*req.ThumbnailURL); err != nil {
+			return nil, err
+		}
+	}
+	displayOrder, err := s.nextDisplayOrder(ctx, propertyID, req.DisplayOrder)
 	if err != nil {
-		return nil, errors.NewDatabaseError("failed to get existing media", err)
+		return nil, err
 	}
-	displayOrder := req.DisplayOrder
-	if displayOrder == 0 && len(media) > 0 {
-		displayOrder = len(media)
-	}
-
-	now := time.Now()
-	newMedia := &entities.PropertyMedia{
+	media := &entities.PropertyMedia{
 		ID:           uuid.New(),
 		PropertyID:   propertyID,
 		MediaType:    mediaType,
 		MediaURL:     req.MediaURL,
 		ThumbnailURL: req.ThumbnailURL,
 		DisplayOrder: displayOrder,
-		CreatedAt:    now,
+		CreatedAt:    time.Now(),
 	}
-
-	if err := s.propertyMediaRepo.Save(ctx, newMedia); err != nil {
+	if err := s.propertyMediaRepo.Save(ctx, media); err != nil {
 		return nil, errors.NewDatabaseError("failed to save media", err)
 	}
-
-	return newMedia, nil
+	return media, nil
 }
 
-func (s *PropertyService) DeleteMedia(ctx context.Context, propertyID, mediaID uuid.UUID) error {
-	// Verify property exists
-	property, err := s.propertyRepo.FindByID(ctx, propertyID)
-	if err != nil {
-		return errors.NewDatabaseError("failed to find property", err)
+// UploadMediaFile validates and stores an uploaded file, then attaches it.
+func (s *PropertyService) UploadMediaFile(ctx context.Context, brokerID, propertyID uuid.UUID, filename, contentType string, data []byte, displayOrder *int) (*entities.PropertyMedia, error) {
+	if _, err := s.findOwned(ctx, propertyID, brokerID); err != nil {
+		return nil, err
 	}
-	if property == nil {
-		return errors.NewNotFoundError("property not found")
+	if len(data) == 0 {
+		return nil, errors.NewValidationError("uploaded file is empty")
+	}
+	if len(data) > MaxUploadBytes {
+		return nil, errors.NewValidationError(fmt.Sprintf("file exceeds the %d MiB limit", MaxUploadBytes>>20))
+	}
+	// Sniff the real content type; never trust the client's claim or the
+	// filename extension alone.
+	sniffed := http.DetectContentType(data)
+	if sniffed == "application/octet-stream" && len(data) >= 12 &&
+		string(data[4:8]) == "ftyp" {
+		sniffed = "video/mp4" // DetectContentType does not know MP4
+	}
+	ext, ok := allowedUploadTypes[sniffed]
+	if !ok {
+		return nil, errors.NewValidationError("unsupported file type: only JPEG, PNG, WebP, GIF, MP4 and WebM are allowed")
+	}
+	if claimedExt := strings.ToLower(filepath.Ext(filename)); claimedExt != "" &&
+		claimedExt != ext && !(ext == ".jpg" && claimedExt == ".jpeg") {
+		return nil, errors.NewValidationError("file extension does not match file content")
 	}
 
-	// Verify media belongs to property
+	mediaURL, err := s.storage.Upload(ctx, data, ext, sniffed)
+	if err != nil {
+		return nil, errors.NewExternalServiceError("failed to store uploaded file", err)
+	}
+	mediaType := enums.MediaTypeImage
+	if strings.HasPrefix(sniffed, "video/") {
+		mediaType = enums.MediaTypeVideo
+	}
+	order, err := s.nextDisplayOrder(ctx, propertyID, displayOrder)
+	if err != nil {
+		_ = s.storage.Delete(ctx, mediaURL)
+		return nil, err
+	}
+	media := &entities.PropertyMedia{
+		ID:           uuid.New(),
+		PropertyID:   propertyID,
+		MediaType:    mediaType,
+		MediaURL:     mediaURL,
+		DisplayOrder: order,
+		CreatedAt:    time.Now(),
+	}
+	if err := s.propertyMediaRepo.Save(ctx, media); err != nil {
+		_ = s.storage.Delete(ctx, mediaURL)
+		return nil, errors.NewDatabaseError("failed to save media", err)
+	}
+	return media, nil
+}
+
+func (s *PropertyService) DeleteMedia(ctx context.Context, brokerID, propertyID, mediaID uuid.UUID) error {
+	if _, err := s.findOwned(ctx, propertyID, brokerID); err != nil {
+		return err
+	}
 	media, err := s.propertyMediaRepo.FindByID(ctx, mediaID)
 	if err != nil {
 		return errors.NewDatabaseError("failed to find media", err)
@@ -454,25 +556,19 @@ func (s *PropertyService) DeleteMedia(ctx context.Context, propertyID, mediaID u
 	if media == nil || media.PropertyID != propertyID {
 		return errors.NewNotFoundError("media not found for this property")
 	}
-
 	if err := s.propertyMediaRepo.DeleteByID(ctx, mediaID); err != nil {
 		return errors.NewDatabaseError("failed to delete media", err)
 	}
-
+	if err := s.storage.Delete(ctx, media.MediaURL); err != nil {
+		log.Error().Err(err).Msg("Failed to delete stored media file")
+	}
 	return nil
 }
 
-func (s *PropertyService) SetPrimaryMedia(ctx context.Context, propertyID, mediaID uuid.UUID) error {
-	// Verify property exists
-	property, err := s.propertyRepo.FindByID(ctx, propertyID)
-	if err != nil {
-		return errors.NewDatabaseError("failed to find property", err)
+func (s *PropertyService) SetPrimaryMedia(ctx context.Context, brokerID, propertyID, mediaID uuid.UUID) error {
+	if _, err := s.findOwned(ctx, propertyID, brokerID); err != nil {
+		return err
 	}
-	if property == nil {
-		return errors.NewNotFoundError("property not found")
-	}
-
-	// Verify media belongs to property
 	media, err := s.propertyMediaRepo.FindByID(ctx, mediaID)
 	if err != nil {
 		return errors.NewDatabaseError("failed to find media", err)
@@ -480,56 +576,26 @@ func (s *PropertyService) SetPrimaryMedia(ctx context.Context, propertyID, media
 	if media == nil || media.PropertyID != propertyID {
 		return errors.NewNotFoundError("media not found for this property")
 	}
-
-	// Get all media and reorder with the selected one first
 	allMedia, err := s.propertyMediaRepo.FindByPropertyID(ctx, propertyID)
 	if err != nil {
 		return errors.NewDatabaseError("failed to get media", err)
 	}
-
-	// Move selected media to front
-	var mediaIDs []uuid.UUID
-	mediaIDs = append(mediaIDs, mediaID)
-	for _, m := range allMedia {
-		if m.ID != mediaID {
-			mediaIDs = append(mediaIDs, m.ID)
+	mediaIDs := []uuid.UUID{mediaID}
+	for _, item := range allMedia {
+		if item.ID != mediaID {
+			mediaIDs = append(mediaIDs, item.ID)
 		}
 	}
-
-	return s.propertyMediaRepo.Reorder(ctx, propertyID, mediaIDs)
-}
-
-func (s *PropertyService) getPropertyFeatures(ctx context.Context, propertyID uuid.UUID) ([]string, error) {
-	// This would query the property_features table
-	// For now, return empty slice
-	return []string{}, nil
-}
-
-func (s *PropertyService) savePropertyFeatures(ctx context.Context, propertyID uuid.UUID, features []string) error {
-	// This would save to property_features table
-	// For now, just log
-	log.Info().Str("property_id", propertyID.String()).Int("count", len(features)).Msg("Saving property features")
+	if err := s.propertyMediaRepo.Reorder(ctx, propertyID, mediaIDs); err != nil {
+		return errors.NewDatabaseError("failed to reorder media", err)
+	}
 	return nil
 }
 
-func (s *PropertyService) logAudit(ctx context.Context, userID *uuid.UUID, action, entityType string, entityID *uuid.UUID, oldValues, newValues interface{}, ipAddress, userAgent string) {
-	oldVals := "{}"
-	newVals := "{}"
+var _ ports.PropertyService = (*PropertyService)(nil)
 
-	auditLog := &entities.AuditLog{
-		ID:        uuid.New(),
-		UserID:    userID,
-		Action:    action,
-		EntityType: entityType,
-		EntityID:  entityID,
-		OldValues: oldVals,
-		NewValues: newVals,
-		IPAddress: ipAddress,
-		UserAgent: userAgent,
-		CreatedAt: time.Now(),
-	}
-
-	if err := s.auditLogRepo.Save(ctx, auditLog); err != nil {
-		log.Error().Err(err).Msg("Failed to save audit log")
-	}
+// PropertyWithMediaToDTO converts a property with media/features to its
+// wire shape (whole ETB, non-nil slices).
+func PropertyWithMediaToDTO(item *ports.PropertyWithMedia) dtos.PropertyDTO {
+	return propertyToDTO(item.Property, item.Media, item.Features, false)
 }
