@@ -1,4 +1,7 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { useRouter } from 'next/navigation';
+import { toast } from 'sonner';
+import { useAuth } from '@/lib/auth-context';
 import Link from 'next/link';
 import { Heart, MapPin, Camera } from 'lucide-react';
 import type { Property } from '@/types';
@@ -29,15 +32,31 @@ interface PropertyCardProps {
 }
 
 export function PropertyCard({ property, onFavoriteChange }: PropertyCardProps) {
-  const [favorited, setFavorited] = useState(() => favoritesApi.list().includes(property.id));
+  const [favorited, setFavorited] = useState(false);
+  const { user } = useAuth();
+  const router = useRouter();
+  useEffect(() => {
+    let live = true;
+    if (user) favoritesApi.check(property.id).then((v) => { if (live) setFavorited(v); });
+    else setFavorited(false);
+    return () => { live = false; };
+  }, [property.id, user]);
   const cover = property.media[0];
 
-  function toggleFavorite(e: React.MouseEvent) {
+  async function toggleFavorite(e: React.MouseEvent) {
     e.preventDefault();
     e.stopPropagation();
-    const next = favoritesApi.toggle(property.id);
-    setFavorited(next.includes(property.id));
-    onFavoriteChange?.();
+    if (!user) { router.push('/login?next=/properties'); return; }
+    const next = !favorited;
+    setFavorited(next);
+    try {
+      if (next) await favoritesApi.add(property.id);
+      else await favoritesApi.remove(property.id);
+      onFavoriteChange?.();
+    } catch (err) {
+      setFavorited(!next);
+      toast.error(err instanceof Error ? err.message : 'Could not update favorites');
+    }
   }
 
   return (

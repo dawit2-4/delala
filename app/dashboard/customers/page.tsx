@@ -22,7 +22,7 @@ export default function DashboardCustomersPage() {
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    inquiriesApi.all().then((inquiries: Inquiry[]) => {
+    inquiriesApi.all().catch(() => [] as Inquiry[]).then((inquiries: Inquiry[]) => {
       const map = new Map<string, CustomerRow>();
       inquiries.forEach((i) => {
         const key = i.customerPhone || i.customerName;

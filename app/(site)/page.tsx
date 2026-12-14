@@ -44,6 +44,7 @@ export default function HomePage() {
         setRecent(r.items);
         setObservations(o);
       })
+      .catch(() => undefined)
       .finally(() => setLoading(false));
   }, []);
 

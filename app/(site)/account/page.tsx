@@ -4,7 +4,10 @@ import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { Heart, FileText, LogIn } from 'lucide-react';
 import type { Property, Inquiry } from '@/types';
-import { favoritesApi, inquiriesApi } from '@/lib/api';
+import { authApi, favoritesApi, inquiriesApi } from '@/lib/api';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import { toast } from 'sonner';
 import { useAuth } from '@/lib/auth-context';
 import { PropertyCard } from '@/components/property/property-card';
 import { Badge } from '@/components/ui/badge';
@@ -26,6 +29,9 @@ export default function AccountPage() {
   const [favorites, setFavorites] = useState<Property[]>([]);
   const [inquiries, setInquiries] = useState<Inquiry[]>([]);
   const [loading, setLoading] = useState(true);
+  const [currentPassword, setCurrentPassword] = useState('');
+  const [newPassword, setNewPassword] = useState('');
+  const [changing, setChanging] = useState(false);
 
   useEffect(() => {
     if (authLoading) return;
@@ -33,7 +39,7 @@ export default function AccountPage() {
       setLoading(false);
       return;
     }
-    Promise.all([favoritesApi.all(), inquiriesApi.mine()]).then(([f, i]) => {
+    Promise.all([favoritesApi.all().catch(() => []), inquiriesApi.mine().catch(() => [])]).then(([f, i]) => {
       setFavorites(f);
       setInquiries(i);
       setLoading(false);
@@ -72,7 +78,7 @@ export default function AccountPage() {
       <header className="mb-8">
         <h1 className="text-2xl font-bold sm:text-3xl">Hello, {user.fullName.split(' ')[0]}</h1>
         <p className="mt-1 text-sm text-muted-foreground">
-          {user.role === 'BROKER' ? 'Broker account' : 'Customer account'} · {user.phone}
+          {user.role === 'BROKER' ? 'Broker account' : user.role === 'SUPER_ADMIN' ? 'Admin account' : 'Customer account'} · {user.phone}
         </p>
       </header>
 
@@ -98,6 +104,32 @@ export default function AccountPage() {
             ))}
           </div>
         )}
+      </section>
+
+      <section className="mb-12 max-w-md">
+        <h2 className="mb-4 text-xl font-bold">Change password</h2>
+        <div className="space-y-3 rounded-2xl border border-border/60 bg-card p-5">
+          <div className="space-y-1.5">
+            <Label>Current password</Label>
+            <Input type="password" value={currentPassword} onChange={(e) => setCurrentPassword(e.target.value)} />
+          </div>
+          <div className="space-y-1.5">
+            <Label>New password</Label>
+            <Input type="password" placeholder="At least 8 characters" value={newPassword} onChange={(e) => setNewPassword(e.target.value)} />
+          </div>
+          <Button disabled={changing || !currentPassword || newPassword.length < 8} onClick={async () => {
+            setChanging(true);
+            try {
+              await authApi.changePassword(currentPassword, newPassword);
+              toast.success('Password updated');
+              setCurrentPassword(''); setNewPassword('');
+            } catch (err) {
+              toast.error(err instanceof Error ? err.message : 'Could not change password');
+            } finally { setChanging(false); }
+          }}>
+            {changing ? 'Updating…' : 'Update password'}
+          </Button>
+        </div>
       </section>
 
       <section>

@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { Suspense, useState } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useForm } from 'react-hook-form';
@@ -23,6 +23,7 @@ const registerSchema = z
     email: z.string().email('Enter a valid email').optional().or(z.literal('')),
     password: z.string().min(8, 'Use at least 8 characters'),
     confirmPassword: z.string(),
+    role: z.enum(['CUSTOMER', 'BROKER']).default('CUSTOMER'),
   })
   .refine((v) => v.password === v.confirmPassword, {
     message: 'Passwords do not match',
@@ -31,7 +32,7 @@ const registerSchema = z
 
 type RegisterValues = z.infer<typeof registerSchema>;
 
-export default function RegisterPage() {
+function RegisterForm() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const next = searchParams.get('next') ?? '/';
@@ -40,7 +41,7 @@ export default function RegisterPage() {
 
   const form = useForm<RegisterValues>({
     resolver: zodResolver(registerSchema),
-    defaultValues: { fullName: '', phone: '', email: '', password: '', confirmPassword: '' },
+    defaultValues: { fullName: '', phone: '', email: '', password: '', confirmPassword: '', role: 'CUSTOMER' },
   });
 
   async function onSubmit(values: RegisterValues) {
@@ -51,6 +52,7 @@ export default function RegisterPage() {
         phone: values.phone,
         email: values.email || undefined,
         password: values.password,
+        role: values.role,
       });
       toast.success('Account created', { description: 'Welcome to Delala!' });
       router.push(next);
@@ -142,6 +144,25 @@ export default function RegisterPage() {
                 </FormItem>
               )}
             />
+            <FormField
+              control={form.control}
+              name="role"
+              render={({ field }) => (
+                <FormItem>
+                  <FormLabel>I am registering as</FormLabel>
+                  <FormControl>
+                    <select
+                      {...field}
+                      className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
+                    >
+                      <option value="CUSTOMER">Customer — looking for a property</option>
+                      <option value="BROKER">Broker (Delala) — listing properties</option>
+                    </select>
+                  </FormControl>
+                  <FormMessage />
+                </FormItem>
+              )}
+            />
             <Button type="submit" size="lg" className="w-full" disabled={submitting}>
               {submitting ? <><Loader2 className="mr-2 h-4 w-4 animate-spin" /> Creating account…</> : 'Create account'}
             </Button>
@@ -155,5 +176,13 @@ export default function RegisterPage() {
         </p>
       </div>
     </div>
+  );
+}
+
+export default function RegisterPage() {
+  return (
+    <Suspense>
+      <RegisterForm />
+    </Suspense>
   );
 }

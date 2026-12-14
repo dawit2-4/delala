@@ -1,5 +1,5 @@
 import Link from 'next/link';
-import { Phone, Mail, MapPin, Facebook, Instagram, Youtube, KeyRound } from 'lucide-react';
+import { Phone, Mail, MapPin, KeyRound } from 'lucide-react';
 
 const links = [
   { href: '/', label: 'Home' },
@@ -23,18 +23,6 @@ export function Footer() {
           <p className="max-w-xs text-sm leading-relaxed text-muted-foreground">
             Ethiopia&apos;s trusted marketplace for finding homes with a licensed broker — your Delala.
           </p>
-          <div className="flex gap-3 pt-1">
-            {[Facebook, Instagram, Youtube].map((Icon, i) => (
-              <a
-                key={i}
-                href="#"
-                aria-label="Social media"
-                className="flex h-9 w-9 items-center justify-center rounded-full border border-border text-muted-foreground transition hover:border-primary hover:text-primary"
-              >
-                <Icon className="h-4 w-4" />
-              </a>
-            ))}
-          </div>
         </div>
 
         <div>
@@ -66,7 +54,7 @@ export function Footer() {
         </div>
       </div>
       <div className="border-t border-border/70 py-4 text-center text-xs text-muted-foreground">
-        © {new Date().getFullYear()} Delala. Demo listings shown for illustration only.
+        © {new Date().getFullYear()} Delala. Prices shown are asking prices in Ethiopian Birr.
       </div>
     </footer>
   );

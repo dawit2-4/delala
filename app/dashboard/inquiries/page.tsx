@@ -29,7 +29,7 @@ export default function DashboardInquiriesPage() {
   const [updatingId, setUpdatingId] = useState<string | null>(null);
 
   useEffect(() => {
-    inquiriesApi.all().then(setInquiries).finally(() => setLoading(false));
+    inquiriesApi.all().then(setInquiries).catch(() => toast.error('Could not load inquiries')).finally(() => setLoading(false));
   }, []);
 
   async function updateStatus(id: string, status: InquiryStatus) {
@@ -38,8 +38,8 @@ export default function DashboardInquiriesPage() {
       await inquiriesApi.updateStatus(id, status);
       setInquiries((list) => list.map((i) => (i.id === id ? { ...i, status } : i)));
       toast.success(`Inquiry marked as ${inquiryStatusLabel(status).toLowerCase()}`);
-    } catch {
-      toast.error('Could not update the inquiry status');
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Could not update the inquiry status');
     } finally {
       setUpdatingId(null);
     }

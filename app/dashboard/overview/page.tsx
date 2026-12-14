@@ -53,7 +53,6 @@ export default function OverviewPage() {
   }
 
   const kpis = [
-    { icon: Users, label: 'Registered users', value: data.totalUsers },
     { icon: Building2, label: 'Total properties', value: data.totalProperties },
     { icon: CheckCircle2, label: 'Available', value: data.availableProperties },
     { icon: Tag, label: 'Sold', value: data.soldProperties },
@@ -91,11 +90,6 @@ export default function OverviewPage() {
       </div>
 
       <div className="grid gap-4 md:grid-cols-2">
-        <AreaChartPane
-          title="New registrations (14 days)"
-          data={data.registrationsByDay}
-          tooltip="registrations"
-        />
         <BarChartPane
           title="Popularity by location"
           data={data.popularityByLocation.map((p) => ({ label: p.location, value: p.count }))}

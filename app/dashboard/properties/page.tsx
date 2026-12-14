@@ -23,7 +23,7 @@ const EMPTY_FORM = {
   priceEtb: '',
   neighborhood: 'Bole',
   propertyType: 'HOUSE' as PropertyType,
-  status: 'AVAILABLE' as PropertyStatus,
+  status: 'INACTIVE' as PropertyStatus,
   bedrooms: '0',
   bathrooms: '0',
   areaSqm: '',
@@ -38,13 +38,19 @@ export default function DashboardPropertiesPage() {
   const [editing, setEditing] = useState<Property | null>(null);
   const [saving, setSaving] = useState(false);
   const [form, setForm] = useState(EMPTY_FORM);
+  const [imageUrl, setImageUrl] = useState('');
+  const [imageFile, setImageFile] = useState<File | null>(null);
   const neighborhoods = listNeighborhoods();
 
   async function load() {
     setLoading(true);
-    const data = await propertiesApi.list({ status: 'ALL' }, 1, 100);
-    setProperties(data.items);
-    setLoading(false);
+    try {
+      setProperties(await propertiesApi.myProperties());
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Could not load your properties');
+    } finally {
+      setLoading(false);
+    }
   }
 
   useEffect(() => {
@@ -77,8 +83,8 @@ export default function DashboardPropertiesPage() {
 
   async function save() {
     const price = Number(form.priceEtb.replace(/[^\d]/g, ''));
-    if (!form.title.trim() || !price) {
-      toast.error('Please provide at least a title and a price in ETB.');
+    if (form.title.trim().length < 5 || !price || form.description.trim().length < 20 || !(Number(form.areaSqm) > 0)) {
+      toast.error('Title (5+ chars), description (20+ chars), price and area are required.');
       return;
     }
     setSaving(true);
@@ -97,17 +103,25 @@ export default function DashboardPropertiesPage() {
       featured: form.featured,
     };
     try {
+      let saved: Property;
       if (editing) {
-        await propertiesApi.update(editing.id, payload);
+        saved = await propertiesApi.update(editing.id, payload);
         toast.success('Property updated');
       } else {
-        await propertiesApi.create(payload);
+        saved = await propertiesApi.create(payload);
         toast.success('Property created');
       }
+      if (imageFile) {
+        await propertiesApi.uploadMediaFile(saved.id, imageFile, saved.media.length);
+      } else if (imageUrl.trim()) {
+        await propertiesApi.addMediaUrl(saved.id, imageUrl.trim(), saved.media.length);
+      }
+      setImageFile(null);
+      setImageUrl('');
       setDialogOpen(false);
       await load();
-    } catch {
-      toast.error('Could not save the property');
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Could not save the property');
     } finally {
       setSaving(false);
     }
@@ -118,8 +132,30 @@ export default function DashboardPropertiesPage() {
       await propertiesApi.update(p.id, { status: 'SOLD' });
       toast.success(`"${p.title}" marked as sold/archived`);
       await load();
-    } catch {
-      toast.error('Could not update the property');
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Could not update the property');
+    }
+  }
+
+  async function togglePublish(p: Property) {
+    const next = p.status === 'AVAILABLE' ? 'INACTIVE' : 'AVAILABLE';
+    try {
+      await propertiesApi.update(p.id, { status: next });
+      toast.success(next === 'AVAILABLE' ? `"${p.title}" published` : `"${p.title}" unpublished (draft)`);
+      await load();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Could not update the property');
+    }
+  }
+
+  async function removeProperty(p: Property) {
+    if (!window.confirm(`Delete "${p.title}" permanently?`)) return;
+    try {
+      await propertiesApi.remove(p.id);
+      toast.success('Property deleted');
+      await load();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Could not delete the property');
     }
   }
 
@@ -154,11 +190,17 @@ export default function DashboardPropertiesPage() {
                   <Button size="sm" variant="outline" className="h-8 gap-1 px-2" onClick={() => openEdit(p)}>
                     <Pencil className="h-3.5 w-3.5" /> Edit
                   </Button>
+                  <Button size="sm" variant="ghost" className="h-8 gap-1 px-2 text-muted-foreground" onClick={() => togglePublish(p)}>
+                    {p.status === 'AVAILABLE' ? 'Unpublish' : 'Publish'}
+                  </Button>
                   {p.status !== 'SOLD' && (
                     <Button size="sm" variant="ghost" className="h-8 gap-1 px-2 text-muted-foreground" onClick={() => archive(p)}>
-                      <Archive className="h-3.5 w-3.5" /> Archive
+                      <Archive className="h-3.5 w-3.5" /> Sold
                     </Button>
                   )}
+                  <Button size="sm" variant="ghost" className="h-8 gap-1 px-2 text-destructive" onClick={() => removeProperty(p)}>
+                    Delete
+                  </Button>
                 </div>
               </div>
             </div>
@@ -171,7 +213,7 @@ export default function DashboardPropertiesPage() {
           <DialogHeader>
             <DialogTitle>{editing ? 'Edit property' : 'New property'}</DialogTitle>
             <DialogDescription>
-              {editing ? 'Update the listing details below.' : 'Fill in the listing details. Media upload connects to the backend in the next stage.'}
+              {editing ? 'Update the listing details below.' : 'Fill in the listing details. New listings start as drafts (Inactive) until you publish them.'}
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-4">
@@ -210,7 +252,7 @@ export default function DashboardPropertiesPage() {
                 <Select value={form.status} onValueChange={(v) => setForm({ ...form, status: v as PropertyStatus })}>
                   <SelectTrigger><SelectValue /></SelectTrigger>
                   <SelectContent>
-                    {['AVAILABLE', 'RESERVED', 'SOLD'].map((s) => (
+                    {['INACTIVE', 'AVAILABLE', 'RESERVED', 'SOLD'].map((s) => (
                       <SelectItem key={s} value={s}>{statusLabel(s)}</SelectItem>
                     ))}
                   </SelectContent>
@@ -241,6 +283,15 @@ export default function DashboardPropertiesPage() {
             <div className="space-y-1.5">
               <Label>Features (comma separated)</Label>
               <Input value={form.features} onChange={(e) => setForm({ ...form, features: e.target.value })} placeholder="Parking, Garden, Security" />
+            </div>
+            <div className="space-y-1.5">
+              <Label>Property photo (upload)</Label>
+              <Input type="file" accept="image/jpeg,image/png,image/webp" onChange={(e) => setImageFile(e.target.files?.[0] ?? null)} />
+              <p className="text-xs text-muted-foreground">JPEG/PNG/WebP, max 5 MB. Or paste an image URL below instead.</p>
+            </div>
+            <div className="space-y-1.5">
+              <Label>Image URL (alternative)</Label>
+              <Input value={imageUrl} onChange={(e) => setImageUrl(e.target.value)} placeholder="https://…" />
             </div>
             <label className="flex items-center justify-between rounded-xl border border-border/60 px-4 py-3">
               <span className="text-sm font-medium">Feature on homepage</span>

@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useRef, useState, useCallback } from 'react';
+import { Suspense, useEffect, useMemo, useRef, useState, useCallback } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { Search, SlidersHorizontal, X, Building2 } from 'lucide-react';
 import { propertiesApi, listNeighborhoods } from '@/lib/api';
@@ -25,7 +25,7 @@ const CATEGORIES = [
 
 const PAGE_SIZE = 6;
 
-export default function BrowsePage() {
+function BrowseInner() {
   const searchParams = useSearchParams();
   const [filters, setFilters] = useState<PropertyFilters>({
     q: searchParams.get('q') ?? '',
@@ -39,12 +39,17 @@ export default function BrowsePage() {
   const [page, setPage] = useState(1);
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   const sentinelRef = useRef<HTMLDivElement>(null);
   const neighborhoods = useMemo(() => listNeighborhoods(), []);
 
   const loadPage = useCallback(
     async (page: number, replace: boolean) => {
-      const data = await propertiesApi.list(filters, page, PAGE_SIZE);
+      const data = await propertiesApi.list(filters, page, PAGE_SIZE).catch((e) => {
+        setError(e instanceof Error ? e.message : 'Could not load properties');
+        return { items: [], total: 0, page, pageSize: PAGE_SIZE };
+      });
+      setError((prev) => (data.items.length || data.total ? null : prev));
       setTotal(data.total);
       setItems((prev) => (replace ? data.items : [...prev, ...data.items]));
     },
@@ -94,7 +99,7 @@ export default function BrowsePage() {
       <div className="mb-6">
         <h1 className="text-2xl font-bold sm:text-3xl">Browse Properties</h1>
         <p className="mt-1 text-sm text-muted-foreground">
-          {loading ? 'Loading listings…' : `${total} propert${total === 1 ? 'y' : 'ies'} found`}
+          {loading ? 'Loading listings…' : error ? error : `${total} propert${total === 1 ? 'y' : 'ies'} found`}
         </p>
       </div>
 
@@ -274,5 +279,13 @@ export default function BrowsePage() {
         )}
       </div>
     </div>
+  );
+}
+
+export default function BrowsePage() {
+  return (
+    <Suspense>
+      <BrowseInner />
+    </Suspense>
   );
 }

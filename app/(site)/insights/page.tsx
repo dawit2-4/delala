@@ -35,7 +35,7 @@ export default function InsightsPage() {
   const [form, setForm] = useState({ neighborhood: '', title: '', body: '' });
 
   useEffect(() => {
-    Promise.all([insightsApi.all(), propertiesApi.list({ status: 'ALL' }, 1, 100)]).then(([obs, props]) => {
+    Promise.all([insightsApi.all().catch(() => []), propertiesApi.list({}, 1, 100).catch(() => ({ items: [], total: 0, page: 1, pageSize: 100 }))]).then(([obs, props]) => {
       setObservations(obs);
       const byLocation = new Map<string, typeof props.items>();
       props.items.forEach((p) => {
@@ -64,7 +64,7 @@ export default function InsightsPage() {
     });
   }, []);
 
-  const isBroker = user?.role === 'BROKER';
+  const isBroker = user?.role === 'SUPER_ADMIN';
 
   async function saveObservation() {
     if (!form.neighborhood.trim() || !form.title.trim() || !form.body.trim()) return;
@@ -75,16 +75,20 @@ export default function InsightsPage() {
       setDialogOpen(false);
       setForm({ neighborhood: '', title: '', body: '' });
       toast.success('Observation published');
-    } catch {
-      toast.error('Could not save the observation');
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Could not save the observation');
     } finally {
       setSaving(false);
     }
   }
 
   async function removeObservation(id: string) {
-    await insightsApi.remove(id);
-    setObservations((o) => o.filter((x) => x.id !== id));
+    try {
+      await insightsApi.remove(id);
+      setObservations((o) => o.filter((x) => x.id !== id));
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Could not delete the observation');
+    }
   }
 
   return (
@@ -157,7 +161,7 @@ export default function InsightsPage() {
             <Info className="mt-0.5 h-4 w-4 shrink-0 text-primary" />
             <p>
               Computed from {stats.reduce((s, x) => s + x.listings, 0)} live listing(s) on {formatDate(new Date().toISOString())}.
-              Asking prices differ from final transaction prices; some listings are clearly-marked demo entries.
+              Asking prices differ from final transaction prices.
             </p>
           </div>
         )}
@@ -165,7 +169,7 @@ export default function InsightsPage() {
 
       {/* Broker observations */}
       <section className="mt-12">
-        <h2 className="mb-4 text-xl font-bold">Broker observations</h2>
+        <h2 className="mb-4 text-xl font-bold">Market observations</h2>
         {loading ? (
           <div className="grid gap-4 md:grid-cols-2">{[...Array(2)].map((_, i) => <Skeleton key={i} className="h-36 rounded-2xl" />)}</div>
         ) : observations.length === 0 ? (
@@ -231,7 +235,7 @@ export default function InsightsPage() {
 
       {!isBroker && !loading && (
         <p className="mt-8 flex items-center justify-center gap-1.5 text-xs text-muted-foreground">
-          <Lock className="h-3 w-3" /> Only the broker can publish new observations.
+          <Lock className="h-3 w-3" /> Only Delala admins can publish new observations.
         </p>
       )}
     </div>

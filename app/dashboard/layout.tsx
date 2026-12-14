@@ -3,7 +3,7 @@
 import { useState } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
-import { LayoutDashboard, Building2, Users, FileText, BarChart3, Loader2, ArrowLeft } from 'lucide-react';
+import { LayoutDashboard, Building2, Users, FileText, ShieldCheck, ArrowLeft } from 'lucide-react';
 import { useAuth } from '@/lib/auth-context';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
@@ -14,13 +14,15 @@ const TABS = [
   { id: 'properties', label: 'Properties', icon: Building2 },
   { id: 'inquiries', label: 'Inquiries', icon: FileText },
   { id: 'customers', label: 'Customers', icon: Users },
+  { id: 'admin', label: 'Admin', icon: ShieldCheck },
 ] as const;
 
 export default function DashboardLayout({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
   const { user, loading } = useAuth();
-  const active = TABS.find((t) => pathname.includes(t.id))?.id ?? 'overview';
+  const tabs = user?.role === 'SUPER_ADMIN' ? TABS : TABS.filter((t) => t.id !== 'admin');
+  const active = tabs.find((t) => pathname.includes(t.id))?.id ?? 'overview';
 
   if (loading) {
     return (
@@ -59,7 +61,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
             </div>
           </div>
           <nav className="hidden gap-1 md:flex">
-            {TABS.map((t) => (
+            {tabs.map((t) => (
               <Link
                 key={t.id}
                 href={`/dashboard/${t.id}`}
@@ -74,7 +76,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
           </nav>
         </div>
         <nav className="flex border-t border-border/70 md:hidden">
-          {TABS.map((t) => (
+          {tabs.map((t) => (
             <Link
               key={t.id}
               href={`/dashboard/${t.id}`}
