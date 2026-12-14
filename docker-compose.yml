@@ -1,0 +1,138 @@
+# Delala full-stack local development stack.
+#
+#   frontend  Next.js 13.5 app at the repo ROOT        -> http://localhost:3000
+#   backend   Go/Gin API in backend-go/ (/api/v1)       -> http://localhost:8080
+#   postgres  PostgreSQL 16                             -> localhost:5437 (host)
+#
+# Usage:
+#   cp .env.example .env        # then edit secrets in .env (dev-only defaults)
+#   docker compose up --build
+#
+# Notes:
+# - NEXT_PUBLIC_API_URL is baked into the frontend bundle at BUILD time
+#   (Next.js inlines NEXT_PUBLIC_* variables). Changing it requires a rebuild:
+#   docker compose build frontend && docker compose up -d frontend
+#   It must point at an address the BROWSER can reach, so for local use it is
+#   http://localhost:8080/api/v1, not the compose service name "backend".
+# - The database host port defaults to 5437 to match the backend's local-dev
+#   default (DATABASE_PORT=5437 in backend-go/.env.example), so the same
+#   backend .env works against this postgres container from the host.
+# - backend-go/docker-compose.yml is the backend-only stack; this root file is
+#   the full-stack one. Do not run both at once (port/container clashes).
+# - Legacy backend/ (C++/Drogon + an old Go copy) is intentionally not part
+#   of this stack. See docs/ARCHITECTURE.md.
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: delala-postgres
+    restart: unless-stopped
+    environment:
+      # Dev-only defaults; override in .env. Never use these outside local dev.
+      POSTGRES_DB: ${POSTGRES_DB:-delala}
+      POSTGRES_USER: ${POSTGRES_USER:-delala_user}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-delala_password}
+    ports:
+      - "${POSTGRES_PORT:-5437}:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER:-delala_user} -d $${POSTGRES_DB:-delala}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+
+  backend:
+    build:
+      context: ./backend-go
+      dockerfile: Dockerfile
+    container_name: delala-backend
+    restart: unless-stopped
+    environment:
+      APP_ENV: ${APP_ENV:-development}
+      DATABASE_HOST: postgres
+      DATABASE_PORT: "5432"
+      DATABASE_NAME: ${POSTGRES_DB:-delala}
+      DATABASE_USER: ${POSTGRES_USER:-delala_user}
+      DATABASE_PASSWORD: ${POSTGRES_PASSWORD:-delala_password}
+      DATABASE_SSL_MODE: ${DATABASE_SSL_MODE:-disable}
+      DATABASE_POOL_SIZE: ${DATABASE_POOL_SIZE:-10}
+      # No usable default on purpose: set JWT_SECRET in .env (see .env.example).
+      # Compose fails fast with this message if it is missing/empty.
+      JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in .env - copy .env.example to .env and replace the dev value}
+      JWT_ACCESS_TOKEN_EXPIRY_MINUTES: ${JWT_ACCESS_TOKEN_EXPIRY_MINUTES:-15}
+      JWT_REFRESH_TOKEN_EXPIRY_DAYS: ${JWT_REFRESH_TOKEN_EXPIRY_DAYS:-7}
+      SERVER_HOST: 0.0.0.0
+      SERVER_PORT: "8080"
+      FRONTEND_URL: ${FRONTEND_URL:-http://localhost:3000}
+      # Local media uploads (served by the backend under /uploads/).
+      # PUBLIC_BASE_URL makes uploaded-file URLs absolute for the browser.
+      UPLOAD_DIR: /app/uploads
+      PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:-http://localhost:8080}
+      # Optional integrations (empty = not configured).
+      CLOUDINARY_CLOUD_NAME: ${CLOUDINARY_CLOUD_NAME:-}
+      CLOUDINARY_API_KEY: ${CLOUDINARY_API_KEY:-}
+      CLOUDINARY_API_SECRET: ${CLOUDINARY_API_SECRET:-}
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASS: ${SMTP_PASS:-}
+      SMTP_FROM: ${SMTP_FROM:-}
+      BROKER_DEFAULT_PHONE: ${BROKER_DEFAULT_PHONE:-}
+      BROKER_DEFAULT_WHATSAPP: ${BROKER_DEFAULT_WHATSAPP:-}
+      BROKER_DEFAULT_FULL_NAME: ${BROKER_DEFAULT_FULL_NAME:-Delala Support}
+      # Optional admin seed credentials (see README "Admin account").
+      ADMIN_PHONE: ${ADMIN_PHONE:-}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
+      ADMIN_FULL_NAME: ${ADMIN_FULL_NAME:-Super Admin}
+      ADMIN_EMAIL: ${ADMIN_EMAIL:-}
+    ports:
+      - "${BACKEND_PORT:-8080}:8080"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      # BusyBox wget ships in the alpine runtime image.
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://localhost:8080/health || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 15s
+    volumes:
+      # Uploaded property media (UPLOAD_DIR). Named volume so uploads
+      # survive container recreation.
+      - backend_uploads:/app/uploads
+
+  frontend:
+    build:
+      context: .
+      dockerfile: Dockerfile.frontend
+      args:
+        # Build-time only (see header note). Browser-reachable API base URL.
+        NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-http://localhost:8080/api/v1}
+    container_name: delala-frontend
+    restart: unless-stopped
+    environment:
+      NODE_ENV: production
+      PORT: "3000"
+      # Kept for reference/debugging; the value actually used by the browser
+      # bundle is the build arg above.
+      NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-http://localhost:8080/api/v1}
+    ports:
+      - "${FRONTEND_PORT:-3000}:3000"
+    depends_on:
+      backend:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://localhost:3000/ || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 6
+      start_period: 30s
+
+volumes:
+  postgres_data:
+    name: delala_postgres_data
+  backend_uploads:
+    name: delala_backend_uploads

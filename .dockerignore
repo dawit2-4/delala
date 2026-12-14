@@ -1,0 +1,29 @@
+# Frontend image build context (repo root). Keep it small and secret-free.
+.git
+.github
+node_modules
+.next
+out
+coverage
+*.tsbuildinfo
+next-env.d.ts
+
+# Env files: never bake secrets into an image (.env.example is harmless
+# documentation, but the build does not need it either).
+.env
+.env.*
+!.env.example
+
+# Other services / legacy code are not part of the frontend image.
+backend
+backend-go
+
+# Docs, scripts and local tooling
+docs
+scripts
+*.md
+.vscode
+.idea
+.DS_Store
+*.log
+npm-debug.log*
