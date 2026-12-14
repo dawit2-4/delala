@@ -1,0 +1,75 @@
+version: '3.8'
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: delala-postgres-go
+    environment:
+      POSTGRES_DB: delala
+      POSTGRES_USER: delala_user
+      POSTGRES_PASSWORD: delala_password
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    ports:
+      - "5437:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U delala_user -d delala"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+    networks:
+      - delala-network
+
+  backend:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: delala-backend-go
+    environment:
+      - DATABASE_HOST=postgres
+      - DATABASE_PORT=5432
+      - DATABASE_NAME=delala
+      - DATABASE_USER=delala_user
+      - DATABASE_PASSWORD=delala_password
+      - DATABASE_POOL_SIZE=10
+      - JWT_SECRET=${JWT_SECRET:-your-super-secret-jwt-key-change-in-production}
+      - JWT_ACCESS_TOKEN_EXPIRY_MINUTES=15
+      - JWT_REFRESH_TOKEN_EXPIRY_DAYS=7
+      - CLOUDINARY_CLOUD_NAME=${CLOUDINARY_CLOUD_NAME:-}
+      - CLOUDINARY_API_KEY=${CLOUDINARY_API_KEY:-}
+      - CLOUDINARY_API_SECRET=${CLOUDINARY_API_SECRET:-}
+      - SERVER_HOST=0.0.0.0
+      - SERVER_PORT=8080
+      - FRONTEND_URL=http://localhost:3000
+    ports:
+      - "8080:8080"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - delala-network
+    restart: unless-stopped
+
+  frontend:
+    image: node:20-alpine
+    container_name: delala-frontend
+    working_dir: /app
+    volumes:
+      - ../frontend:/app
+      - /app/node_modules
+    ports:
+      - "3000:3000"
+    environment:
+      - NEXT_PUBLIC_API_URL=http://localhost:8080
+    command: sh -c "npm install && npm run dev"
+    depends_on:
+      - backend
+    networks:
+      - delala-network
+
+volumes:
+  postgres_data:
+
+networks:
+  delala-network:
+    driver: bridge

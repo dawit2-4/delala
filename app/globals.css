@@ -1,0 +1,98 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --background: 36 33% 97%;
+  --foreground: 160 10% 14%;
+  --card: 0 0% 100%;
+  --card-foreground: 160 10% 14%;
+  --popover: 0 0% 100%;
+  --popover-foreground: 160 10% 14%;
+  --primary: 152 55% 22%;
+  --primary-foreground: 40 40% 97%;
+  --primary-dark: 152 60% 15%;  --secondary: 40 28% 92%;
+  --secondary-foreground: 152 40% 18%;
+  --muted: 38 20% 92%;
+  --muted-foreground: 160 8% 38%;
+  --accent: 152 35% 88%;
+  --accent-foreground: 152 50% 15%;
+  --destructive: 0 72% 45%;
+  --destructive-foreground: 0 0% 98%;
+  --success: 145 45% 32%;
+  --warning: 36 80% 42%;
+  --border: 36 15% 87%;
+  --input: 36 15% 87%;
+  --ring: 152 55% 22%;
+  --radius: 0.75rem;
+}
+
+@layer base {
+  * {
+    @apply border-border;
+  }
+  html {
+    scroll-behavior: smooth;
+  }
+  body {
+    @apply bg-background text-foreground antialiased;
+    text-rendering: optimizeLegibility;
+  }
+  h1, h2, h3, h4 {
+    letter-spacing: -0.02em;
+  }
+}
+
+@layer utilities {
+  .media-placeholder {
+    position: relative;
+    overflow: hidden;
+  }
+  .media-placeholder::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background:
+      radial-gradient(120% 90% at 20% 10%, hsl(var(--primary) / 0.18), transparent 60%),
+      radial-gradient(100% 80% at 85% 90%, hsl(36 60% 55% / 0.22), transparent 65%);
+  }
+  .media-placeholder::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(
+      110deg,
+      transparent 25%,
+      hsl(0 0% 100% / 0.10) 45%,
+      transparent 65%
+    );
+    background-size: 250% 100%;
+    animation: sheen 5.5s ease-in-out infinite;
+  }
+  @keyframes sheen {
+    0%, 60% { background-position: 130% 0; }
+    100% { background-position: -30% 0; }
+  }
+  .animate-fade-up {
+    animation: fadeUp 0.5s ease-out both;
+  }
+  @keyframes fadeUp {
+    from { opacity: 0; transform: translateY(12px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+  .animate-fade-in {
+    animation: fadeIn 0.4s ease-out both;
+  }
+  @keyframes fadeIn {
+    from { opacity: 0; }
+    to { opacity: 1; }
+  }
+}
+
+@layer base {
+  input[type='number']::-webkit-outer-spin-button,
+  input[type='number']::-webkit-inner-spin-button {
+    -webkit-appearance: none;
+    margin: 0;
+  }
+}

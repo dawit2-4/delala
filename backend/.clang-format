@@ -1,0 +1,60 @@
+BasedOnStyle: LLVM
+Language: Cpp
+Standard: Cpp20
+
+# Indentation
+IndentWidth: 4
+TabWidth: 4
+UseTab: Never
+ContinuationIndentWidth: 4
+
+# Braces
+BreakBeforeBraces: Allman
+AllowShortFunctionsOnASingleLine: Inline
+AllowShortIfStatementsOnASingleLine: false
+AllowShortLoopsOnASingleLine: false
+
+# Spacing
+SpaceBeforeParens: ControlStatements
+SpaceAfterCStyleCast: true
+SpacesInParentheses: false
+SpacesInAngles: false
+SpacesInContainerLiterals: true
+SpaceBeforeRangeBasedForLoopColon: true
+
+# Line length
+ColumnLimit: 120
+
+# Includes
+IncludeBlocks: Regroup
+IncludeCategories:
+  - Regex: '^<.*\.h>'
+    Priority: 1
+    SortPriority: 0
+  - Regex: '^<.*>'
+    Priority: 2
+    SortPriority: 0
+  - Regex: '^".*domain.*"'
+    Priority: 3
+    SortPriority: 0
+  - Regex: '^".*application.*"'
+    Priority: 4
+    SortPriority: 0
+  - Regex: '^".*infrastructure.*"'
+    Priority: 5
+    SortPriority: 0
+  - Regex: '^".*presentation.*"'
+    Priority: 6
+    SortPriority: 0
+  - Regex: '^".*"'
+    Priority: 7
+    SortPriority: 0
+
+# Pointer/Reference alignment
+PointerAlignment: Left
+ReferenceAlignment: Left
+
+# Other
+SortIncludes: true
+KeepEmptyLinesAtTheStartOfBlocks: false
+MaxEmptyLinesToKeep: 1

@@ -1,0 +1,60 @@
+# Build directories
+build/
+cmake-build-*/
+*.o
+*.obj
+*.exe
+
+# CMake
+CMakeCache.txt
+CMakeFiles/
+cmake_install.cmake
+Makefile
+*.cmake
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Logs
+*.log
+logs/
+
+# Config (local overrides)
+config.json
+.env
+.env.local
+
+# SSL certificates
+ssl/
+*.pem
+*.key
+*.crt
+
+# Database
+*.db
+*.sqlite
+postgres_data/
+
+# Test coverage
+coverage/
+*.gcda
+*.gcno
+*.gcov
+
+# Sanitizer
+asan_log*
+
+# Docker
+.docker/
+
+# Distribution
+dist/
+*.tar.gz
