@@ -1,5 +1,5 @@
 export type PropertyType = 'HOUSE' | 'APARTMENT' | 'VILLA' | 'CONDOMINIUM' | 'LAND' | 'COMMERCIAL';
-export type PropertyStatus = 'AVAILABLE' | 'RESERVED' | 'SOLD' | 'DRAFT' | 'PENDING_APPROVAL' | 'RENTED' | 'EXPIRED' | 'REJECTED';
+export type PropertyStatus = 'AVAILABLE' | 'RESERVED' | 'SOLD' | 'DRAFT' | 'PENDING_APPROVAL' | 'RENTED' | 'EXPIRED' | 'REJECTED' | 'INACTIVE';
 export type UserRole = 'CUSTOMER' | 'BROKER' | 'DELALA' | 'SUPER_ADMIN';
 export type InquiryStatus =
   | 'NEW'
@@ -30,6 +30,9 @@ export interface PropertyMedia {
 
 export interface Property {
   id: string;
+  brokerId?: string;
+  location?: string;
+  parkingSpaces?: number;
   title: string;
   description: string;
   priceEtb: number;

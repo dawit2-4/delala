@@ -6,8 +6,8 @@ import "fmt"
 type UserRole string
 
 const (
-	UserRoleCustomer  UserRole = "CUSTOMER"
-	UserRoleDelala    UserRole = "DELALA"
+	UserRoleCustomer   UserRole = "CUSTOMER"
+	UserRoleDelala     UserRole = "DELALA"
 	UserRoleSuperAdmin UserRole = "SUPER_ADMIN"
 )
 
@@ -21,7 +21,7 @@ func ParseUserRole(s string) (UserRole, error) {
 		return UserRoleCustomer, nil
 	case "DELALA":
 		return UserRoleDelala, nil
-	case "SUPER_ADMIN":
+	case "SUPER_ADMIN", "ADMIN":
 		return UserRoleSuperAdmin, nil
 	default:
 		return "", fmt.Errorf("invalid user role: %s", s)
@@ -32,11 +32,11 @@ func ParseUserRole(s string) (UserRole, error) {
 type PropertyType string
 
 const (
-	PropertyTypeHouse         PropertyType = "HOUSE"
-	PropertyTypeApartment     PropertyType = "APARTMENT"
-	PropertyTypeVilla         PropertyType = "VILLA"
-	PropertyTypeCondominium   PropertyType = "CONDOMINIUM"
-	PropertyTypeLand          PropertyType = "LAND"
+	PropertyTypeHouse       PropertyType = "HOUSE"
+	PropertyTypeApartment   PropertyType = "APARTMENT"
+	PropertyTypeVilla       PropertyType = "VILLA"
+	PropertyTypeCondominium PropertyType = "CONDOMINIUM"
+	PropertyTypeLand        PropertyType = "LAND"
 )
 
 func (t PropertyType) String() string {
@@ -116,12 +116,12 @@ func ParseMediaType(s string) (MediaType, error) {
 type InquiryStatus string
 
 const (
-	InquiryStatusNew             InquiryStatus = "NEW"
-	InquiryStatusContacted       InquiryStatus = "CONTACTED"
+	InquiryStatusNew              InquiryStatus = "NEW"
+	InquiryStatusContacted        InquiryStatus = "CONTACTED"
 	InquiryStatusViewingScheduled InquiryStatus = "VIEWING_SCHEDULED"
-	InquiryStatusNegotiating     InquiryStatus = "NEGOTIATING"
-	InquiryStatusCompleted       InquiryStatus = "COMPLETED"
-	InquiryStatusCancelled       InquiryStatus = "CANCELLED"
+	InquiryStatusNegotiating      InquiryStatus = "NEGOTIATING"
+	InquiryStatusCompleted        InquiryStatus = "COMPLETED"
+	InquiryStatusCancelled        InquiryStatus = "CANCELLED"
 )
 
 func (s InquiryStatus) String() string {
@@ -151,9 +151,9 @@ func ParseInquiryStatus(s string) (InquiryStatus, error) {
 type ContactType string
 
 const (
-	ContactTypePhoneReveal ContactType = "PHONE_REVEAL"
+	ContactTypePhoneReveal   ContactType = "PHONE_REVEAL"
 	ContactTypeWhatsAppClick ContactType = "WHATSAPP_CLICK"
-	ContactTypePhoneClick   ContactType = "PHONE_CLICK"
+	ContactTypePhoneClick    ContactType = "PHONE_CLICK"
 )
 
 func (c ContactType) String() string {

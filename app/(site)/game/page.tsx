@@ -44,8 +44,11 @@ export default function GamePage() {
   }
 
   useEffect(() => {
+    if (authLoading) return;
+    if (!user) { setLoading(false); return; }
     loadRound();
-  }, []);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [user, authLoading]);
 
   async function submitGuess() {
     const value = Number(guessInput.replace(/[^\d]/g, ''));
@@ -105,7 +108,7 @@ export default function GamePage() {
         <div className="grid gap-8 md:grid-cols-[1fr_280px]">
           <div className="space-y-4">
             <div className="overflow-hidden rounded-2xl border border-border/60 bg-card shadow-sm">
-              {round.property.media[0]?.url.startsWith('gradient:') ? (
+              {!round.property.media[0] || round.property.media[0].url.startsWith('gradient:') ? (
                 <MediaPlaceholder seed={round.property.title} className="aspect-[16/10] w-full" />
               ) : (
                 // eslint-disable-next-line @next/next/no-img-element
@@ -159,7 +162,7 @@ export default function GamePage() {
                     <p className="text-4xl font-bold text-primary">{result.points} pts</p>
                     <p className="mt-1 text-sm text-muted-foreground">
                       You were {accuracy}% accurate.
-                      {result.points >= 80 ? ' Incredible — you know this market!' : result.points >= 40 ? ' Solid guess.' : ' The market is full of surprises!'}
+                      {result.points >= 800 ? ' Incredible — you know this market!' : result.points >= 400 ? ' Solid guess.' : ' The market is full of surprises!'}
                     </p>
                   </div>
                   <Button variant="outline" className="w-full gap-2" onClick={loadRound}>

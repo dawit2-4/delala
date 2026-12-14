@@ -23,16 +23,39 @@ func NewDelalaContactRepository(pool *pgxpool.Pool) *DelalaContactRepository {
 
 func (r *DelalaContactRepository) GetPrimary(ctx context.Context) (*entities.DelalaContact, error) {
 	query := `
-		SELECT id, full_name, phone, whatsapp, is_primary, created_at
+		SELECT id, user_id, full_name, phone, whatsapp, is_primary, created_at
 		FROM delala_contacts WHERE is_primary = true LIMIT 1
 	`
 	row := r.pool.QueryRow(ctx, query)
 	return r.scanDelalaContact(row)
 }
 
+func (r *DelalaContactRepository) FindByUserID(ctx context.Context, userID uuid.UUID) (*entities.DelalaContact, error) {
+	query := `
+		SELECT id, user_id, full_name, phone, whatsapp, is_primary, created_at
+		FROM delala_contacts WHERE user_id = $1 LIMIT 1
+	`
+	return r.scanDelalaContact(r.pool.QueryRow(ctx, query, userID))
+}
+
+func (r *DelalaContactRepository) UpsertForUser(ctx context.Context, contact *entities.DelalaContact) error {
+	query := `
+		INSERT INTO delala_contacts (id, user_id, full_name, phone, whatsapp, is_primary, created_at)
+		VALUES ($1, $2, $3, $4, $5, $6, $7)
+		ON CONFLICT (user_id) WHERE user_id IS NOT NULL
+		DO UPDATE SET full_name = EXCLUDED.full_name,
+			phone = EXCLUDED.phone, whatsapp = EXCLUDED.whatsapp`
+	_, err := r.pool.Exec(ctx, query, contact.ID, contact.UserID, contact.FullName,
+		contact.Phone, contact.WhatsApp, contact.IsPrimary, contact.CreatedAt)
+	if err != nil {
+		return fmt.Errorf("failed to upsert delala contact: %w", err)
+	}
+	return nil
+}
+
 func (r *DelalaContactRepository) FindAll(ctx context.Context) ([]*entities.DelalaContact, error) {
 	query := `
-		SELECT id, full_name, phone, whatsapp, is_primary, created_at
+		SELECT id, user_id, full_name, phone, whatsapp, is_primary, created_at
 		FROM delala_contacts ORDER BY is_primary DESC, created_at
 	`
 	rows, err := r.pool.Query(ctx, query)
@@ -46,10 +69,10 @@ func (r *DelalaContactRepository) FindAll(ctx context.Context) ([]*entities.Dela
 
 func (r *DelalaContactRepository) Save(ctx context.Context, contact *entities.DelalaContact) error {
 	query := `
-		INSERT INTO delala_contacts (id, full_name, phone, whatsapp, is_primary, created_at)
-		VALUES ($1, $2, $3, $4, $5, $6)
+		INSERT INTO delala_contacts (id, user_id, full_name, phone, whatsapp, is_primary, created_at)
+		VALUES ($1, $2, $3, $4, $5, $6, $7)
 	`
-	_, err := r.pool.Exec(ctx, query, contact.ID, contact.FullName, contact.Phone, contact.WhatsApp, false, contact.CreatedAt)
+	_, err := r.pool.Exec(ctx, query, contact.ID, contact.UserID, contact.FullName, contact.Phone, contact.WhatsApp, contact.IsPrimary, contact.CreatedAt)
 	if err != nil {
 		log.Error().Err(err).Msg("Failed to save delala contact")
 		return fmt.Errorf("failed to save delala contact: %w", err)
@@ -100,11 +123,10 @@ func (r *DelalaContactRepository) SetPrimary(ctx context.Context, id uuid.UUID) 
 
 func (r *DelalaContactRepository) scanDelalaContact(row pgx.Row) (*entities.DelalaContact, error) {
 	var contact entities.DelalaContact
-	var id uuid.UUID
-	var isPrimary bool
-	var createdAt interface{} // We don't need this for DelalaContact struct
+	var userID *uuid.UUID
 
-	err := row.Scan(&id, &contact.FullName, &contact.Phone, &contact.WhatsApp, &isPrimary, &createdAt)
+	err := row.Scan(&contact.ID, &userID, &contact.FullName, &contact.Phone, &contact.WhatsApp, &contact.IsPrimary, &contact.CreatedAt)
+	contact.UserID = userID
 	if err != nil {
 		if err == pgx.ErrNoRows {
 			return nil, nil
@@ -115,7 +137,7 @@ func (r *DelalaContactRepository) scanDelalaContact(row pgx.Row) (*entities.Dela
 }
 
 func (r *DelalaContactRepository) scanDelalaContacts(rows pgx.Rows) ([]*entities.DelalaContact, error) {
-	var contacts []*entities.DelalaContact
+	contacts := []*entities.DelalaContact{}
 	for rows.Next() {
 		contact, err := r.scanDelalaContact(rows)
 		if err != nil {

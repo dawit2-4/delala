@@ -165,7 +165,7 @@ func (r *TransactionRepository) scanTransaction(row pgx.Row) (*entities.Transact
 }
 
 func (r *TransactionRepository) scanTransactions(rows pgx.Rows) ([]*entities.Transaction, error) {
-	var transactions []*entities.Transaction
+	transactions := []*entities.Transaction{}
 	for rows.Next() {
 		t, err := r.scanTransaction(rows)
 		if err != nil {

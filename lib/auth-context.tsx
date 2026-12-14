@@ -8,7 +8,7 @@ interface AuthState {
   user: User | null;
   loading: boolean;
   login: (phone: string, password: string) => Promise<User>;
-  register: (payload: { fullName: string; phone: string; email?: string; password: string }) => Promise<User>;
+  register: (payload: { fullName: string; phone: string; email?: string; password: string; role?: 'CUSTOMER' | 'BROKER' }) => Promise<User>;
   logout: () => Promise<void>;
 }
 

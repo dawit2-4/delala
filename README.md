@@ -1,0 +1,351 @@
+# Delala
+
+Delala is a real-estate marketplace for Ethiopia. Buyers ("customers") browse
+and search property listings, save favorites, send inquiries to brokers, and
+play a price-guessing game. Brokers ("delalas") publish and manage listings
+and handle inquiries. Admins manage users, brokers, listings, transactions,
+market insights, and audit logs.
+
+Authentication is phone-number based (Ethiopian format: `+2519XXXXXXXX` or
+`09XXXXXXXX`) with JWT access/refresh tokens. Prices are in Ethiopian birr
+(ETB).
+
+## Architecture at a glance
+
+| Piece | Where | Stack | Local URL |
+|---|---|---|---|
+| Frontend | repo **root** (`app/`, `components/`, `lib/`) | Next.js 13.5, React 18, TypeScript, Tailwind | http://localhost:3000 |
+| Backend API | `backend-go/` | Go, Gin, pgx, JWT | http://localhost:8080 (`/api/v1`, health at `/health`) |
+| Database | — | PostgreSQL 16 | `localhost:5437` (host) |
+| Legacy backend | `backend/` | C++/Drogon + an old Go copy | **do not use** — see below |
+
+The frontend is at the repository root, not in a `frontend/` subfolder. The
+Go backend in `backend-go/` is the only supported backend. `backend/` is the
+legacy implementation kept for reference only: do not build, run, or extend
+it, and do not copy configuration from it.
+
+Database migrations are defined in
+`backend-go/internal/infrastructure/database/migrations.go` and run
+automatically when the backend starts. There is no separate migration step
+and no demo-data seed: a fresh database starts empty.
+
+More detail: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+
+## Prerequisites
+
+- **Docker option:** Docker Desktop (or Docker Engine + Compose v2).
+- **Local option:** Node.js 20+ with npm, Go (see `backend-go/go.mod` for
+  the exact version), and PostgreSQL 16 (local install or just the Postgres
+  container from Compose).
+
+## Option A — Docker Compose (full stack)
+
+From the repo root:
+
+```bash
+cp .env.example .env
+docker compose up --build
+```
+
+PowerShell:
+
+```powershell
+Copy-Item .env.example .env
+docker compose up --build
+```
+
+Then open:
+
+- Frontend: http://localhost:3000
+- API health: http://localhost:8080/health
+- API base: http://localhost:8080/api/v1
+
+What the root `docker-compose.yml` runs:
+
+- `postgres` — `postgres:16-alpine`, named volume `delala_postgres_data`,
+  host port `5437` (override with `POSTGRES_PORT`), healthchecked with
+  `pg_isready`.
+- `backend` — built from `backend-go/Dockerfile`, wired to the `postgres`
+  service, healthchecked against `GET /health`. It starts only after
+  Postgres is healthy, and runs migrations on startup.
+- `frontend` — built from `Dockerfile.frontend` (repo root), runs
+  `npm start` on port 3000, starts after the backend is healthy.
+
+Important details:
+
+- **`.env` is required.** Compose refuses to start without `JWT_SECRET`
+  (it uses a `${JWT_SECRET:?…}` guard). Copying `.env.example` provides a
+  dev-only placeholder; replace it with a long random value for anything
+  beyond your own machine. The Postgres credentials in `.env.example` are
+  likewise local-dev defaults only.
+- **`NEXT_PUBLIC_API_URL` is baked into the frontend at build time**
+  (Next.js inlines `NEXT_PUBLIC_*` variables into the browser bundle). It
+  must be an address the *browser* can reach — locally
+  `http://localhost:8080/api/v1`, not the Compose service name. After
+  changing it, rebuild: `docker compose build frontend && docker compose up -d frontend`.
+- `backend-go/docker-compose.yml` is a backend-only stack (Postgres +
+  backend). Do not run it at the same time as the root stack; ports and
+  container names would clash. Prefer the root file.
+- Stop with `docker compose down`. Add `-v` only if you also want to delete
+  the database volume (`docker compose down -v` destroys all local data).
+
+### Verifying the Docker stack (Windows)
+
+Docker is not available in every dev environment, so verify on your machine:
+
+```powershell
+Copy-Item .env.example .env
+docker compose up --build -d
+docker compose ps            # all three services up; postgres/backend/frontend healthy
+Invoke-RestMethod http://localhost:8080/health   # expect status = ok
+# open http://localhost:3000 in a browser
+docker compose logs -f backend   # migrations + "Server starting on port 8080"
+docker compose down
+```
+
+Then run the smoke test against the running stack (see "Smoke test" below).
+
+## Option B — Local development (no app containers)
+
+You need Postgres reachable at `localhost:5437` with database `delala`,
+user `delala_user`, password `delala_password` (the backend defaults), or
+adjust the backend `.env` to match your Postgres. The easiest way to get
+exactly that is to run only the Postgres service from Compose:
+
+```bash
+docker compose up -d postgres
+```
+
+(or create the database/user in a local PostgreSQL 16 install and set
+`DATABASE_PORT=5432` in `backend-go/.env`.)
+
+### 1. Backend
+
+```bash
+cd backend-go
+cp .env.example .env   # edit if your Postgres/JWT settings differ
+go run ./cmd/server
+```
+
+PowerShell:
+
+```powershell
+cd backend-go
+Copy-Item .env.example .env
+go run ./cmd/server
+```
+
+The API listens on http://localhost:8080; check http://localhost:8080/health.
+Migrations run automatically on startup.
+
+### 2. Frontend
+
+From the repo root, in a second terminal:
+
+```bash
+cp .env.example .env   # provides NEXT_PUBLIC_API_URL=http://localhost:8080/api/v1
+npm install
+npm run dev
+```
+
+PowerShell:
+
+```powershell
+Copy-Item .env.example .env
+npm install
+npm run dev
+```
+
+Open http://localhost:3000. Note the backend's CORS allow-list currently
+covers `localhost:3000`/`3001` (and `127.0.0.1` equivalents), so use one of
+those origins for the frontend during development.
+
+## Environment variables
+
+### Frontend (root `.env`, also used by root Compose)
+
+| Variable | Default / example | Notes |
+|---|---|---|
+| `NEXT_PUBLIC_API_URL` | `http://localhost:8080/api/v1` | Browser-reachable API base, **must include `/api/v1`**. Baked in at build time. |
+
+Root `.env` additionally carries the Compose-only variables
+(`POSTGRES_DB`, `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_PORT`,
+`BACKEND_PORT`, `FRONTEND_PORT`) and passes the backend variables below
+through to the backend container. See `.env.example` for the full list.
+
+### Backend (`backend-go/.env`, or container environment)
+
+| Variable | Default | Notes |
+|---|---|---|
+| `DATABASE_HOST` | `localhost` | `postgres` inside Compose. |
+| `DATABASE_PORT` | `5437` | Host port of the Compose Postgres; `5432` inside Compose / for a local install. |
+| `DATABASE_USER` | `delala_user` | |
+| `DATABASE_PASSWORD` | *(none in code)* | Set in `.env`; Compose supplies the dev default. Required in production. |
+| `APP_ENV` | `development` | `development` / `production` / `test`. Production enforces a strong `JWT_SECRET`, DB password, and non-`*` CORS origins. |
+| `DATABASE_NAME` | `delala` | |
+| `DATABASE_SSL_MODE` | `disable` | |
+| `DATABASE_POOL_SIZE` | `10` | |
+| `JWT_SECRET` | *(none)* | Required by root Compose. In development an unset/placeholder value makes the backend generate an ephemeral secret (tokens invalid after restart); production requires ≥32 random chars. |
+| `JWT_ACCESS_TOKEN_EXPIRY_MINUTES` | `15` | |
+| `JWT_REFRESH_TOKEN_EXPIRY_DAYS` | `7` | |
+| `SERVER_HOST` | `0.0.0.0` | |
+| `SERVER_PORT` | `8080` | |
+| `FRONTEND_URL` | `http://localhost:3000` | Frontend origin(s) for CORS; comma-separated list allowed. |
+| `UPLOAD_DIR` | `uploads` | Local media upload directory, served under `/uploads/`. Compose sets `/app/uploads` on a named volume. |
+| `PUBLIC_BASE_URL` | empty | Optional; makes uploaded-file URLs absolute (Compose: `http://localhost:8080`). |
+| `CLOUDINARY_CLOUD_NAME` / `CLOUDINARY_API_KEY` / `CLOUDINARY_API_SECRET` | empty | Optional media hosting. Empty = local uploads. |
+| `SMTP_HOST` / `SMTP_PORT` / `SMTP_USER` / `SMTP_PASS` / `SMTP_FROM` | empty / `587` / empty / empty / empty | Optional; verification/reset emails. Empty = email not configured. |
+| `BROKER_DEFAULT_PHONE` / `BROKER_DEFAULT_WHATSAPP` / `BROKER_DEFAULT_FULL_NAME` | empty / empty / `Delala Support` | Optional default broker contact. |
+| `ADMIN_PHONE` / `ADMIN_PASSWORD` / `ADMIN_FULL_NAME` / `ADMIN_EMAIL` | empty / empty / `Super Admin` / empty | Optional admin seed account — see below. |
+
+Email and Cloudinary are optional: without `SMTP_*` no verification/reset
+email is sent, and without `CLOUDINARY_*` uploaded media is stored locally
+under `UPLOAD_DIR` and served by the backend at `/uploads/…`.
+
+### Admin account
+
+Public registration creates a **customer** account by default, or a
+**broker** (delala) account when registering with `role: "DELALA"`. Only
+brokers can create properties. Admins can also create brokers
+(`POST /api/v1/admin/delalas`) and change user roles.
+
+On startup the backend seeds a `SUPER_ADMIN` account from `ADMIN_PHONE`,
+`ADMIN_PASSWORD`, `ADMIN_FULL_NAME`, and `ADMIN_EMAIL` — but only when both
+`ADMIN_PHONE` and `ADMIN_PASSWORD` are set; there is no default admin.
+`ADMIN_PASSWORD` must be at least 12 characters and `ADMIN_PHONE` must be
+Ethiopian format (e.g. `+2519XXXXXXXX`), otherwise the backend refuses to
+start. Set them in `.env` (Compose) or `backend-go/.env` (local), restart
+the backend, and log in with that phone/password. Seeding never modifies an
+existing account: if the phone already belongs to a non-admin user it logs
+a warning and leaves it alone. Similarly, `BROKER_DEFAULT_PHONE` /
+`BROKER_DEFAULT_WHATSAPP` seed the platform's primary broker contact when
+set.
+
+## Ports and URLs
+
+| Service | URL / address |
+|---|---|
+| Frontend | http://localhost:3000 |
+| Backend health | http://localhost:8080/health |
+| Backend API | http://localhost:8080/api/v1 (e.g. `GET /api/v1/properties`) |
+| Postgres (host) | `localhost:5437`, db `delala` |
+| Postgres (inside Compose) | `postgres:5432` |
+
+## Smoke test
+
+With the backend and database running (either option above):
+
+```bash
+./scripts/smoke-test.sh` and the deeper `scripts/journey-test.py
+# with a seeded admin (also enables broker creation + audit-log checks):
+ADMIN_PHONE=+2519XXXXXXXX ADMIN_PASSWORD='…' ./scripts/smoke-test.sh
+```
+
+The script registers a fresh buyer, logs in, refreshes the token, obtains a
+broker account, creates a property (status `AVAILABLE` — there is no
+separate publish endpoint), searches for it, favorites/unfavorites it,
+submits an inquiry, lists inquiries as the broker, plays a game round, and
+checks admin audit logs when admin credentials are provided. It prints a
+PASS/FAIL/SKIP line per step and exits non-zero on any failure. Each run
+uses unique phone numbers/emails, so it is safe to re-run.
+
+Requirements: `bash`, `curl`, `python3`. On Windows, run it under Git Bash
+or WSL, or use the reduced native version:
+
+```powershell
+.\scripts\smoke-test.ps1
+$env:ADMIN_PHONE = "+2519XXXXXXXX"; $env:ADMIN_PASSWORD = "…"; .\scripts\smoke-test.ps1
+```
+
+(If PowerShell blocks the script, run
+`Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass` first.)
+
+## Tests and checks
+
+Backend (from `backend-go/`):
+
+```bash
+go test ./...
+go vet ./...
+```
+
+Frontend (from the repo root):
+
+```bash
+npm run typecheck   # tsc --noEmit
+npm run lint        # next lint
+npm run build       # production build
+```
+
+## Project structure
+
+```
+.
+├── app/                  Next.js App Router pages (site + dashboard)
+├── components/           React components (layout, property, dashboard, ui)
+├── lib/                  API client, auth context, formatting, demo data
+├── hooks/  types/        Shared hooks and TypeScript types
+├── backend-go/           Go/Gin API (the supported backend)
+│   ├── cmd/server/       Entry point
+│   └── internal/         Clean Architecture: domain, application,
+│                         infrastructure (config, database, repositories),
+│                         presentation (handlers, middleware, router)
+├── backend/              LEGACY C++/Drogon + old Go copy — do not use
+├── scripts/              Smoke tests (bash + PowerShell)
+├── docs/                 Architecture notes
+├── docker-compose.yml    Full-stack local dev (postgres + backend + frontend)
+├── Dockerfile.frontend   Frontend image
+├── .env.example          Root env example (frontend + Compose)
+└── netlify.toml          Netlify deploy config for the frontend
+```
+
+## Deployment notes
+
+- `netlify.toml` builds the frontend with the Next.js Netlify plugin. Set
+  `NEXT_PUBLIC_API_URL` in the Netlify environment to the deployed API's
+  public `/api/v1` URL (remember: build-time variable, so redeploy after
+  changing it). The backend and Postgres need their own hosting; the root
+  Compose file is a local-dev stack, not a production deployment.
+- Before any shared deployment: replace `JWT_SECRET` and the Postgres
+  password, terminate TLS in front of both services, and review the CORS
+  allow-list in the backend.
+
+## Known limitations
+
+- Without `SMTP_*` configured, verification/reset emails are not sent
+  (in development the code is logged server-side; in production the backend
+  fails loudly instead of pretending). Accounts without an email cannot
+  reset their password — there is no SMS provider yet.
+- Without `CLOUDINARY_*`, media uploads are stored on local disk
+  (`UPLOAD_DIR`) and served by the backend at `/uploads/...`; use a
+  persistent volume in production or configure Cloudinary.
+- Login is not blocked for unverified email (phone number is the primary
+  identity); `emailVerified` is exposed for future enforcement.
+- Auth rate limiting is per backend instance (in-memory).
+- There is no endpoint to create a transaction record yet; admins can list
+  transactions and update their status.
+- A fresh database has no seed/demo data; listings appear only after a
+  broker creates and publishes them. Seed the admin via `ADMIN_*` env vars.
+- `backend/` is the legacy C++/Drogon implementation plus an older Go copy.
+  It is kept for reference only — do not build or deploy it. The supported
+  backend is `backend-go/`.
+- Access/refresh tokens are stored in browser localStorage (standard for
+  this SPA-style frontend); keep the frontend origin trusted and HTTPS in
+  production.
+
+## Verification performed for the completion release (2026-12-14)
+
+- Backend: `go vet ./...`, `go build ./...`, `go test ./...` — all pass,
+  including a skip-guarded repository integration test against a fresh
+  PostgreSQL 16 (migrations applied from empty, idempotent on rerun).
+- Frontend: `npm run typecheck`, `npm run lint`, `npm run build` — all pass.
+- Live stack (local PostgreSQL 16 + backend + production frontend):
+  `scripts/smoke-test.sh` 29/29 and `scripts/journey-test.py` 37/37 checks
+  passed, covering auth/refresh/reuse-revocation, draft→publish, search and
+  price filters, image upload + serving, favorites, inquiries, contact
+  reveal, broker analytics, admin users/feature/insights/audit, and the
+  price game. All frontend routes returned HTTP 200; CORS preflight from
+  the frontend origin succeeded.
+- Docker Compose was verified by inspection and YAML validation only (no
+  Docker on the verification machine); follow the Windows steps above for
+  the first Compose run.

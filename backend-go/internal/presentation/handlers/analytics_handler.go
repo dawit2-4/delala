@@ -1,7 +1,6 @@
 package handlers
 
 import (
-	"errors"
 	"net/http"
 
 	"github.com/gin-gonic/gin"
@@ -9,7 +8,6 @@ import (
 
 	"delala-backend/internal/application/dtos"
 	"delala-backend/internal/application/ports"
-	derrors "delala-backend/internal/domain/errors"
 	"delala-backend/internal/presentation/common"
 )
 
@@ -25,7 +23,7 @@ func (h *AnalyticsHandler) GetOverview(c *gin.Context) {
 	// Admin only - would need role middleware
 	analytics, err := h.analyticsService.GetOverviewAnalytics(c.Request.Context())
 	if err != nil {
-		h.handleError(c, err)
+		common.RespondError(c, err)
 		return
 	}
 
@@ -37,8 +35,8 @@ func (h *AnalyticsHandler) GetDelalaAnalytics(c *gin.Context) {
 	delalaID, err := uuid.Parse(delalaIDStr)
 	if err != nil {
 		c.JSON(http.StatusBadRequest, dtos.ErrorResponse{
-			Success: false,
-			Message: "Invalid delala ID",
+			Success:   false,
+			Message:   "Invalid delala ID",
 			ErrorCode: common.StringPtr("VALIDATION_ERROR"),
 		})
 		return
@@ -46,7 +44,7 @@ func (h *AnalyticsHandler) GetDelalaAnalytics(c *gin.Context) {
 
 	analytics, err := h.analyticsService.GetDelalaAnalytics(c.Request.Context(), delalaID)
 	if err != nil {
-		h.handleError(c, err)
+		common.RespondError(c, err)
 		return
 	}
 
@@ -57,8 +55,8 @@ func (h *AnalyticsHandler) GetMyAnalytics(c *gin.Context) {
 	delalaID, ok := common.GetUserIDFromContext(c)
 	if !ok {
 		c.JSON(http.StatusUnauthorized, dtos.ErrorResponse{
-			Success: false,
-			Message: "Unauthorized",
+			Success:   false,
+			Message:   "Unauthorized",
 			ErrorCode: common.StringPtr("UNAUTHORIZED"),
 		})
 		return
@@ -66,7 +64,7 @@ func (h *AnalyticsHandler) GetMyAnalytics(c *gin.Context) {
 
 	analytics, err := h.analyticsService.GetDelalaAnalytics(c.Request.Context(), delalaID)
 	if err != nil {
-		h.handleError(c, err)
+		common.RespondError(c, err)
 		return
 	}
 
@@ -77,8 +75,8 @@ func (h *AnalyticsHandler) GetPropertyAnalytics(c *gin.Context) {
 	delalaID, ok := common.GetUserIDFromContext(c)
 	if !ok {
 		c.JSON(http.StatusUnauthorized, dtos.ErrorResponse{
-			Success: false,
-			Message: "Unauthorized",
+			Success:   false,
+			Message:   "Unauthorized",
 			ErrorCode: common.StringPtr("UNAUTHORIZED"),
 		})
 		return
@@ -86,63 +84,21 @@ func (h *AnalyticsHandler) GetPropertyAnalytics(c *gin.Context) {
 
 	analytics, err := h.analyticsService.GetPropertyAnalytics(c.Request.Context(), delalaID)
 	if err != nil {
-		h.handleError(c, err)
+		common.RespondError(c, err)
 		return
 	}
-
+	if analytics == nil {
+		analytics = []*dtos.PropertyAnalyticsDTO{}
+	}
 	c.JSON(http.StatusOK, analytics)
 }
 
 func (h *AnalyticsHandler) GetTopProperties(c *gin.Context) {
-	limit := 10
-	if l := c.Query("limit"); l != "" {
-		// parse limit
-	}
-
-	topProperties, err := h.analyticsService.GetTopProperties(c.Request.Context(), limit)
+	topProperties, err := h.analyticsService.GetTopProperties(c.Request.Context(), common.Limit(c, 10, 50))
 	if err != nil {
-		h.handleError(c, err)
+		common.RespondError(c, err)
 		return
 	}
 
 	c.JSON(http.StatusOK, gin.H{"items": topProperties})
-}
-
-func (h *AnalyticsHandler) handleError(c *gin.Context, err error) {
-	var domainErr *derrors.DomainError
-	if errors.As(err, &domainErr) {
-		switch domainErr.Code {
-		case "VALIDATION_ERROR":
-			c.JSON(http.StatusBadRequest, dtos.ErrorResponse{
-				Success: false,
-				Message: domainErr.Message,
-				ErrorCode: common.StringPtr(domainErr.Code),
-			})
-		case "NOT_FOUND":
-			c.JSON(http.StatusNotFound, dtos.ErrorResponse{
-				Success: false,
-				Message: domainErr.Message,
-				ErrorCode: common.StringPtr(domainErr.Code),
-			})
-		case "FORBIDDEN":
-			c.JSON(http.StatusForbidden, dtos.ErrorResponse{
-				Success: false,
-				Message: domainErr.Message,
-				ErrorCode: common.StringPtr(domainErr.Code),
-			})
-		default:
-			c.JSON(http.StatusInternalServerError, dtos.ErrorResponse{
-				Success: false,
-				Message: "Internal server error",
-				ErrorCode: common.StringPtr("INTERNAL_ERROR"),
-			})
-		}
-		return
-	}
-
-	c.JSON(http.StatusInternalServerError, dtos.ErrorResponse{
-		Success: false,
-		Message: "Internal server error",
-		ErrorCode: common.StringPtr("INTERNAL_ERROR"),
-	})
 }

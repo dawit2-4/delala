@@ -1,257 +1,206 @@
 # Delala Backend - Go/Gin Implementation
 
-This is the Go/Gin implementation of the Delala real estate platform backend, migrated from the original C++20/Drogon implementation.
+Go/Gin backend for the Delala real-estate marketplace, following Clean
+Architecture (domain / application / infrastructure / presentation).
 
-## Architecture
+## Conventions that matter
 
-This project follows Clean Architecture with clear separation of concerns:
+- **Money is whole ETB on the wire.** `priceEtb`, `guessedEtb`, `actualEtb`,
+  `minPrice`/`maxPrice`, market prices and transaction amounts are whole
+  Ethiopian birr in requests and responses. The database stores cents;
+  conversion happens in the DTO/repository layer.
+- **Roles:** `CUSTOMER`, `DELALA` (broker), `SUPER_ADMIN`. Registration accepts
+  an optional `role` of `CUSTOMER` or `DELALA` (default `CUSTOMER`);
+  `SUPER_ADMIN` can never be self-registered.
+- **Property status:** `AVAILABLE`, `RESERVED`, `SOLD`, `INACTIVE`.
+  `INACTIVE` is a draft/unpublished listing. New properties default to draft;
+  publish with `PUT /api/v1/properties/:id/status`. Public lists default to
+  `AVAILABLE` and never expose drafts.
+- **Pagination:** list endpoints return `{items, total, page, pageSize}`;
+  featured/similar/market lists return `{items: [...]}`. Lists serialize as
+  `[]`, never `null`.
+- **Errors:** `{success: false, message, errorCode, details?}` with no
+  internal details leaked.
 
-```
-backend-go/
-├── cmd/
-│   └── server/                 # Application entry point
-├── internal/
-│   ├── application/            # Application layer (use cases)
-│   │   ├── dtos/               # Data Transfer Objects
-│   │   ├── ports/              # Interfaces (repository & service contracts)
-│   │   └── services/           # Business logic implementations
-│   ├── domain/                 # Domain layer (core business logic)
-│   │   ├── entities/           # Domain entities
-│   │   ├── enums/              # Enumeration types
-│   │   ├── errors/             # Domain errors
-│   │   └── valueobjects/       # Value objects
-│   ├── infrastructure/         # Infrastructure layer (external concerns)
-│   │   ├── cloudinary/         # Cloudinary integration (stub)
-│   │   ├── config/             # Configuration management
-│   │   ├── database/           # Database connection & migrations
-│   │   ├── email/              # Email service (stub)
-│   │   ├── repositories/       # Repository implementations
-│   │   └── security/           # Security services (password hashing, JWT)
-│   └── presentation/           # Presentation layer (HTTP handlers)
-│       ├── handlers/           # HTTP handlers
-│       └── middleware/         # HTTP middleware
-├── go.mod
-├── go.sum
-├── Dockerfile
-├── docker-compose.yml
-└── .env.example
-```
+## Auth
 
-## Features
+- bcrypt password hashing; HS256 JWT access tokens (short-lived) with a
+  `typ` claim so access and refresh tokens are not interchangeable.
+- Refresh tokens are stored server-side as SHA-256 hashes, **rotated on every
+  refresh**, and revocable: logout, password change/reset and admin
+  deactivation revoke sessions. Reusing a rotated token revokes all of the
+  user's sessions.
+- Email verification and password reset use cryptographically random 6-digit
+  codes stored only as HMAC hashes, single-use, with expiry (30 / 15 minutes)
+  and a 5-attempt limit. Forgot-password always returns a generic success so
+  it does not reveal whether an account exists. Accounts without an email
+  address cannot receive reset codes (no SMS provider is integrated).
+- Email is sent over real SMTP when `SMTP_HOST`/`SMTP_PORT`/`SMTP_USER`/
+  `SMTP_PASS`/`SMTP_FROM` are configured. In `APP_ENV=development` without
+  SMTP, verification/reset codes are logged server-side so local flows work.
+  In production without SMTP, sending fails loudly instead of pretending.
+- Login is not blocked for unverified email; `emailVerified` is exposed on
+  the user/`/auth/me` response for the frontend to nudge verification.
+- Auth endpoints are rate-limited per IP (in-memory token bucket, per
+  instance): login/register/refresh/verify 20/min; forgot/reset/resend
+  5 per 5 minutes.
 
-- **Authentication & Authorization**: JWT-based auth with access/refresh tokens, bcrypt password hashing
-- **Property Management**: CRUD operations for property listings with media and features
-- **Favorites**: Users can save/unsave properties
-- **Inquiries**: Customers can inquire about properties, brokers can manage inquiries
-- **Contact Events**: Track phone reveals, WhatsApp clicks, phone clicks
-- **Analytics**: Platform, broker, and property analytics
-- **Market Insights**: Market observations, neighborhood stats, price trends
-- **Price Guessing Game**: Interactive game for user engagement
-- **Admin Panel**: User/property/transaction management, audit logs
+## Media
+
+- `POST /api/v1/properties/media` attaches an existing URL
+  (`http(s)://...` or a previously uploaded `/uploads/...` path).
+- `POST /api/v1/properties/media/upload` accepts multipart form data
+  (`file` + `propertyId`), max 10 MiB, content-sniffed allowlist
+  (JPEG/PNG/WebP/GIF/MP4/WebM, extension must match content).
+- Storage: if all Cloudinary credentials are configured, uploads go to
+  Cloudinary via its signed HTTP API; otherwise files are stored on local
+  disk under `UPLOAD_DIR` (default `uploads`) with random filenames and
+  served at `/uploads/<file>`. Set `PUBLIC_BASE_URL` to return absolute URLs.
+- Media create/delete/set-primary enforce property ownership in the service
+  layer. Deleting media/property removes managed stored files.
 
 ## Prerequisites
 
-- Go 1.23+
+- Go 1.26+ (see `go.mod`)
 - PostgreSQL 16+
-- Docker & Docker Compose (for containerized deployment)
+- Docker & Docker Compose (optional, for containerized deployment)
 
 ## Getting Started
 
-### Local Development
+```bash
+cd backend-go
+cp .env.example .env   # fill in real values; never commit .env
+docker compose up -d postgres   # or use your own PostgreSQL
+go run ./cmd/server
+```
 
-1. **Clone the repository and navigate to backend-go:**
-   ```bash
-   cd backend-go
-   ```
+API at http://localhost:8080, health at `/health` and `/api/v1/health`.
 
-2. **Copy environment file:**
-   ```bash
-   cp .env.example .env
-   ```
+Production (`APP_ENV=production`) refuses to start with a missing/weak/
+placeholder `JWT_SECRET` (< 32 chars), missing `DATABASE_PASSWORD`, or a
+missing/`*` `FRONTEND_URL`. In development a missing JWT secret generates an
+ephemeral one (sessions reset on restart) and localhost CORS origins are
+allowed in addition to `FRONTEND_URL`.
 
-3. **Update .env with your configuration** (database credentials, JWT secret, etc.)
+### Seeding
 
-4. **Start PostgreSQL (if not running):**
-   ```bash
-   docker-compose up -d postgres
-   ```
+- Super admin: set `ADMIN_PHONE` and `ADMIN_PASSWORD` (≥ 12 chars); the
+  account is created once on startup. There is no default admin. An existing
+  non-admin account with that phone is never escalated.
+- Platform primary contact: set `BROKER_DEFAULT_PHONE` (and optionally
+  `BROKER_DEFAULT_WHATSAPP`, `BROKER_DEFAULT_FULL_NAME`).
 
-5. **Run the application:**
-   ```bash
-   go run ./cmd/server
-   ```
+### Docker
 
-   Or with air for hot reload:
-   ```bash
-   air
-   ```
+`docker-compose.yml` runs backend + PostgreSQL only (secrets via environment
+substitution; `DATABASE_PASSWORD` and `JWT_SECRET` are required). The
+Dockerfile is multi-stage, runs as a non-root user, and health-checks
+`/health` with BusyBox `wget`.
 
-6. **Access the API at:** http://localhost:8080
-   - Health check: http://localhost:8080/health
-
-### Docker Deployment
-
-1. **Build and start all services:**
-   ```bash
-   docker-compose up -d --build
-   ```
-
-2. **View logs:**
-   ```bash
-   docker-compose logs -f backend
-   ```
-
-3. **Stop services:**
-   ```bash
-   docker-compose down
-   ```
+```bash
+DATABASE_PASSWORD=... JWT_SECRET=... docker compose up -d --build
+```
 
 ## API Endpoints
 
+All under `/api/v1` unless noted. (A) = authenticated, (B) = DELALA or
+SUPER_ADMIN, (S) = SUPER_ADMIN.
+
 ### Authentication
-- `POST /api/v1/auth/register` - Register new user
-- `POST /api/v1/auth/login` - Login
-- `POST /api/v1/auth/refresh` - Refresh access token
-- `POST /api/v1/auth/logout` - Logout (protected)
-- `GET /api/v1/auth/me` - Get current user (protected)
-- `POST /api/v1/auth/change-password` - Change password (protected)
-- `POST /api/v1/auth/forgot-password` - Request password reset
-- `POST /api/v1/auth/reset-password` - Reset password
-- `POST /api/v1/auth/verify-email` - Verify email
-- `POST /api/v1/auth/resend-verification` - Resend verification email
+- `POST /auth/register` — optional `role: CUSTOMER|DELALA`
+- `POST /auth/login`, `POST /auth/refresh` (rotates), `POST /auth/logout` (A)
+- `GET /auth/me` (A), `POST /auth/change-password` (A)
+- `POST /auth/forgot-password`, `POST /auth/reset-password`
+- `POST /auth/verify-email`, `POST /auth/resend-verification`
 
 ### Properties
-- `GET /api/v1/properties` - List properties (with filters)
-- `GET /api/v1/properties/featured` - Get featured properties
-- `GET /api/v1/properties/:id` - Get property by ID
-- `GET /api/v1/properties/:id/similar` - Get similar properties
-- `POST /api/v1/properties/:id/views` - Increment view count
-- `POST /api/v1/properties` - Create property (protected, broker)
-- `PUT /api/v1/properties/:id` - Update property (protected, broker)
-- `DELETE /api/v1/properties/:id` - Delete property (protected, broker)
-- `GET /api/v1/properties/my` - Get my properties (protected, broker)
-
-### Property Media
-- `POST /api/v1/properties/media` - Upload media (protected, broker)
-- `DELETE /api/v1/properties/:propertyId/media/:mediaId` - Delete media (protected, broker)
-- `PUT /api/v1/properties/:propertyId/media/:mediaId/primary` - Set primary media (protected, broker)
+- `GET /properties` — public; filters `q`, `propertyType`, `minPrice`,
+  `maxPrice` (whole ETB), `bedrooms`, `bathrooms`, `neighborhood`, `city`,
+  `status`, `featured`, `sort`, `page`, `pageSize`
+- `GET /properties/featured`, `GET /properties/:id`,
+  `GET /properties/:id/similar`, `POST /properties/:id/views`
+- `GET /properties/my` (B) — own listings, all statuses
+- `POST /properties` (B), `PUT /properties/:id` (B), `DELETE /properties/:id` (B)
+- `PUT /properties/:id/status` (B) — publish/unpublish/reserve/sell
+- `POST /properties/media` (B) — attach by URL
+- `POST /properties/media/upload` (B) — multipart file upload
+- `DELETE /properties/:id/media/:mediaId` (B)
+- `PUT /properties/:id/media/:mediaId/primary` (B)
+- `GET /uploads/:filename` — locally stored uploads (root path, no `/api/v1`)
 
 ### Favorites
-- `POST /api/v1/favorites` - Add to favorites (protected)
-- `GET /api/v1/favorites` - List favorites (protected)
-- `GET /api/v1/favorites/:propertyId/check` - Check if favorited (protected)
-- `DELETE /api/v1/favorites/:propertyId` - Remove from favorites (protected)
+- `POST /favorites` (A), `GET /favorites` (A, real property items),
+  `GET /favorites/:propertyId/check` (A), `DELETE /favorites/:propertyId` (A)
 
 ### Inquiries
-- `POST /api/v1/inquiries` - Submit inquiry (protected)
-- `GET /api/v1/inquiries/my` - List my inquiries (protected)
-- `GET /api/v1/inquiries/property/:propertyId` - List inquiries for property (protected, broker)
-- `PUT /api/v1/inquiries/:id/status` - Update inquiry status (protected, broker)
+- `POST /inquiries` (A), `GET /inquiries/my` (A)
+- `GET /inquiries/broker` (B) — all inquiries across the broker's properties
+- `GET /inquiries/property/:propertyId` (B, owner/admin)
+- `PUT /inquiries/:id/status` (B, owner/admin)
 
 ### Contacts
-- `GET /api/v1/contacts/delalas/:delalaId` - Get broker contact info
-- `POST /api/v1/contacts/events` - Record contact event (protected)
-- `GET /api/v1/contacts/events` - Get broker contact events (protected, broker)
-- `GET /api/v1/contacts/analytics` - Get contact analytics (protected, broker)
+- `GET /contacts/delalas/:delalaId` (A) — reveals broker phone/WhatsApp and
+  records a `PHONE_REVEAL` event server-side
+- `POST /contacts/events` (A), `GET /contacts/events` (B),
+  `GET /contacts/analytics` (B)
 
 ### Analytics
-- `GET /api/v1/analytics/me` - Get my analytics (protected, broker)
-- `GET /api/v1/analytics/properties` - Get property analytics (protected, broker)
-- `GET /api/v1/analytics/overview` - Platform overview (admin)
-- `GET /api/v1/analytics/delalas/:delalaId` - Delala analytics (admin)
-- `GET /api/v1/analytics/top-properties` - Top properties (admin)
+- `GET /analytics/me` (B), `GET /analytics/properties` (B)
+- `GET /analytics/overview` (S), `GET /analytics/delalas/:delalaId` (S),
+  `GET /analytics/top-properties` (S) — day/location pairs are `{key, value}`
 
 ### Market Insights
-- `GET /api/v1/market-insights` - List all observations
-- `GET /api/v1/market-insights/neighborhood-stats` - Neighborhood statistics
-- `GET /api/v1/market-insights/price-trends` - Price trends
-- `POST /api/v1/market-insights` - Create observation (admin)
-- `PUT /api/v1/market-insights/:id` - Update observation (admin)
-- `DELETE /api/v1/market-insights/:id` - Delete observation (admin)
+- `GET /market-insights`, `GET /market-insights/neighborhood-stats`,
+  `GET /market-insights/price-trends` (whole ETB)
+- `POST /market-insights` (S), `PUT /market-insights/:id` (S),
+  `DELETE /market-insights/:id` (S)
 
 ### Game
-- `GET /api/v1/game/round` - Get current round (protected)
-- `POST /api/v1/game/guess` - Submit guess (protected)
-- `GET /api/v1/game/leaderboard` - Get leaderboard (protected)
-- `GET /api/v1/game/history` - Get my history (protected)
-- `GET /api/v1/game/rank` - Get my rank (protected)
+- `GET /game/round` (A) — real persisted round UUID; the property's
+  `priceEtb` is `0` so the answer never leaks
+- `POST /game/guess` (A) — `guessedEtb` in whole ETB, one guess per round
+- `GET /game/leaderboard` (A), `GET /game/history` (A), `GET /game/rank` (A)
 
-### Admin
-- `POST /api/v1/admin/delalas` - Create delala (admin)
-- `GET /api/v1/admin/delalas` - List delalas (admin)
-- `PUT /api/v1/admin/delalas/:id/activate` - Activate delala (admin)
-- `PUT /api/v1/admin/delalas/:id/deactivate` - Deactivate delala (admin)
-- `GET /api/v1/admin/customers` - List customers (admin)
-- `GET /api/v1/admin/analytics` - Platform analytics (admin)
-- `GET /api/v1/admin/stats` - Platform stats (admin)
-- `GET /api/v1/admin/users` - List all users (admin)
-- `PUT /api/v1/admin/users/:id/role` - Update user role (admin)
-- `GET /api/v1/admin/properties` - List all properties (admin)
-- `PUT /api/v1/admin/properties/:id/feature` - Feature property (admin)
-- `DELETE /api/v1/admin/properties/:id` - Delete property (admin)
-- `GET /api/v1/admin/transactions` - List all transactions (admin)
-- `PUT /api/v1/admin/transactions/:id/status` - Update transaction status (admin)
-- `GET /api/v1/admin/audit-logs` - Get audit logs (admin)
+### Admin (S)
+- `POST /admin/delalas`, `GET /admin/delalas`,
+  `PUT /admin/delalas/:id/activate`, `PUT /admin/delalas/:id/deactivate`
+- `GET /admin/customers`, `GET /admin/users`, `PUT /admin/users/:id/role`
+- `GET /admin/properties`, `PUT /admin/properties/:id/feature`
+  (body `{isFeatured: bool}`, omitted = feature), `DELETE /admin/properties/:id`
+- `GET /admin/transactions`, `PUT /admin/transactions/:id/status`
+- `GET /admin/analytics`, `GET /admin/stats`, `GET /admin/audit-logs`
+- Admin mutations write audit logs with actor, action and old/new values.
 
 ## Database Migrations
 
-Migrations run automatically on application startup. They are defined in `internal/infrastructure/database/migrations.go`.
-
-To run migrations manually:
-```bash
-go run ./cmd/server -migrate
-```
-
-## Project Structure Details
-
-### Domain Layer
-- **Entities**: User, Property, PropertyMedia, Favorite, Inquiry, PropertyView, ContactEvent, MarketObservation, Transaction, AuditLog, DelalaContact, GameRound, GameGuess, PropertyFeature
-- **Enums**: UserRole, PropertyType, PropertyStatus, MediaType, InquiryStatus, ContactType, PaymentStatus
-- **Value Objects**: PhoneNumber, Email, UUID, Money
-- **Errors**: Typed domain errors with codes (VALIDATION_ERROR, NOT_FOUND, FORBIDDEN, etc.)
-
-### Application Layer
-- **Services**: AuthService, PropertyService, FavoriteService, InquiryService, ContactService, AnalyticsService, MarketInsightService, GameService, AdminService
-- **Ports**: Repository and service interfaces for dependency inversion
-
-### Infrastructure Layer
-- **Repositories**: PostgreSQL implementations using pgx/v5
-- **Security**: Bcrypt password hashing, HS256 JWT tokens
-- **Database**: Connection pooling, health checks, migrations
-- **Config**: Environment-based configuration with godotenv
-
-### Presentation Layer
-- **Handlers**: REST API handlers with proper error handling
-- **Middleware**: JWT authentication, CORS, role-based authorization
+Embedded migrations in `internal/infrastructure/database/migrations.go` run
+automatically on startup under an advisory lock and are idempotent on
+restart. They include `auth_codes` / `refresh_tokens` tables, the
+`delala_contacts.user_id` link, corrected indexes (including the former
+`idx_transactions_broker`, which indexed the wrong column), role
+normalization (`ADMIN` → `SUPER_ADMIN`) and check constraints.
 
 ## Environment Variables
 
-See `.env.example` for all available configuration options.
+See `.env.example` for the full list with safe placeholders: `APP_ENV`,
+`DATABASE_*`, `JWT_*`, `FRONTEND_URL`, `SERVER_HOST`/`SERVER_PORT`,
+`UPLOAD_DIR`, `PUBLIC_BASE_URL`, `CLOUDINARY_*`, `SMTP_*`,
+`BROKER_DEFAULT_*`, `ADMIN_*`.
 
 ## Testing
 
 ```bash
-# Run all tests
+go vet ./...
+go build ./...
 go test ./...
-
-# Run tests with coverage
-go test -cover ./...
-
-# Run specific package tests
-go test ./internal/application/services/...
 ```
 
-## Code Quality
+Repository integration tests are skip-guarded; point them at a throwaway
+database (it is wiped):
 
 ```bash
-# Format code
-go fmt ./...
-
-# Run linter
-golangci-lint run
-
-# Check for vulnerabilities
-govulncheck ./...
+DELALA_TEST_DATABASE_URL="postgres://user:pass@127.0.0.1:5432/delala_test?sslmode=disable" \
+  go test ./internal/infrastructure/repositories/ -run Integration -v
 ```
 
 ## License

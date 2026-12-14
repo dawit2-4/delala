@@ -2,9 +2,11 @@ package ports
 
 import (
 	"context"
+	"time"
 
 	"github.com/golang-jwt/jwt/v5"
 	"github.com/google/uuid"
+
 	"delala-backend/internal/application/dtos"
 	"delala-backend/internal/domain/entities"
 	"delala-backend/internal/domain/enums"
@@ -16,34 +18,44 @@ type PasswordHasher interface {
 	Verify(password, hash string) bool
 }
 
-// JWTService interface
+// JWTService interface. Access and refresh tokens carry a "typ" claim and are
+// not interchangeable.
 type JWTService interface {
 	GenerateAccessToken(userID uuid.UUID, role string) (string, error)
-	GenerateRefreshToken(userID uuid.UUID) (string, error)
+	GenerateRefreshToken(userID uuid.UUID) (token string, tokenID string, expiresAt time.Time, err error)
 	ValidateAccessToken(token string) (*TokenClaims, error)
-	ValidateRefreshToken(token string) (uuid.UUID, error)
+	// ValidateRefreshToken returns the user ID, token ID (jti) and expiry.
+	ValidateRefreshToken(token string) (userID uuid.UUID, tokenID string, expiresAt time.Time, err error)
 }
 
 type TokenClaims struct {
-	UserID uuid.UUID
-	Role   string
-	jwt.RegisteredClaims `json:",inline"`
+	UserID uuid.UUID `json:"userId"`
+	Role   string    `json:"role"`
+	Type   string    `json:"typ"`
+	jwt.RegisteredClaims
 }
 
-// CloudinaryService interface
-type CloudinaryService interface {
-	UploadImage(filePath, publicID string) (string, error)
-	UploadVideo(filePath, publicID string) (string, error)
-	UploadImageFromBuffer(buffer []byte, publicID string) (string, error)
-	UploadVideoFromBuffer(buffer []byte, publicID string) (string, error)
-	DeleteResource(publicID, resourceType string) error
-	GenerateSignedUploadParams(folder, resourceType string) (string, error)
+// MediaStorage stores uploaded media files (Cloudinary when configured,
+// otherwise local disk) and returns a URL the frontend can render.
+type MediaStorage interface {
+	// Upload stores data and returns its public URL. ext is like ".jpg".
+	Upload(ctx context.Context, data []byte, ext, contentType string) (string, error)
+	// Delete removes a previously uploaded file by URL. Best-effort: unknown
+	// or external URLs are ignored.
+	Delete(ctx context.Context, mediaURL string) error
+	// IsManagedURL reports whether the URL belongs to this storage backend.
+	IsManagedURL(mediaURL string) bool
 }
 
-// EmailService interface
+// CloudinaryService is kept as an alias for the media storage port.
+type CloudinaryService = MediaStorage
+
+// EmailService interface. Implementations must return an error when email is
+// not configured in production instead of silently pretending to send.
 type EmailService interface {
 	SendVerificationEmail(email, code string) error
-	SendPasswordResetEmail(email, resetLink string) error
+	SendPasswordResetEmail(email, code string) error
+	SendEmail(to, subject, body string) error
 }
 
 // AuthResult represents the result of authentication operations
@@ -82,40 +94,41 @@ type PaginatedResult struct {
 	PageSize int
 }
 
-// PropertyService interface
+// PropertyService interface. viewerID/viewerRole identify the (optional)
+// caller for draft visibility; brokerID is the authenticated owner for writes.
 type PropertyService interface {
 	List(ctx context.Context, filters dtos.PropertyFilters, page, pageSize int) (*PaginatedResult, error)
-	GetByID(ctx context.Context, id uuid.UUID) (*PropertyWithMedia, error)
+	GetByID(ctx context.Context, id uuid.UUID, viewerID *uuid.UUID, viewerRole string) (*PropertyWithMedia, error)
 	Create(ctx context.Context, brokerID uuid.UUID, req dtos.CreatePropertyRequest) (*PropertyWithMedia, error)
 	Update(ctx context.Context, id, brokerID uuid.UUID, req dtos.UpdatePropertyRequest) (*PropertyWithMedia, error)
+	UpdateStatus(ctx context.Context, id, brokerID uuid.UUID, status enums.PropertyStatus) (*PropertyWithMedia, error)
 	DeleteByID(ctx context.Context, id, brokerID uuid.UUID) error
 	GetFeatured(ctx context.Context, limit int) ([]*PropertyWithMedia, error)
 	GetByBrokerID(ctx context.Context, brokerID uuid.UUID, filters dtos.PropertyFilters, page, pageSize int) ([]*PropertyWithMedia, error)
 	CountByBrokerID(ctx context.Context, brokerID uuid.UUID, filters dtos.PropertyFilters) (int64, error)
-	GetSimilar(ctx context.Context, propertyID, brokerID uuid.UUID, limit int) ([]*PropertyWithMedia, error)
-	IncrementViews(ctx context.Context, propertyID uuid.UUID) error
-	UploadMedia(ctx context.Context, propertyID uuid.UUID, req dtos.UploadMediaRequest) (*entities.PropertyMedia, error)
-	DeleteMedia(ctx context.Context, propertyID, mediaID uuid.UUID) error
-	SetPrimaryMedia(ctx context.Context, propertyID, mediaID uuid.UUID) error
+	GetSimilar(ctx context.Context, propertyID uuid.UUID, limit int) ([]*PropertyWithMedia, error)
+	IncrementViews(ctx context.Context, propertyID uuid.UUID, viewerID *uuid.UUID, sessionID *string) error
+	UploadMedia(ctx context.Context, brokerID, propertyID uuid.UUID, req dtos.UploadMediaRequest) (*entities.PropertyMedia, error)
+	UploadMediaFile(ctx context.Context, brokerID, propertyID uuid.UUID, filename, contentType string, data []byte, displayOrder *int) (*entities.PropertyMedia, error)
+	DeleteMedia(ctx context.Context, brokerID, propertyID, mediaID uuid.UUID) error
+	SetPrimaryMedia(ctx context.Context, brokerID, propertyID, mediaID uuid.UUID) error
 }
 
 // FavoriteService interface
 type FavoriteService interface {
 	Add(ctx context.Context, userID, propertyID uuid.UUID) error
 	Remove(ctx context.Context, userID, propertyID uuid.UUID) error
-	ListByUser(ctx context.Context, userID uuid.UUID) ([]*entities.Favorite, error)
+	ListProperties(ctx context.Context, userID uuid.UUID, page, pageSize int) (*PaginatedResult, error)
 	IsFavorite(ctx context.Context, userID, propertyID uuid.UUID) (bool, error)
 }
 
-// InquiryService interface
+// InquiryService interface. List methods return fully populated DTOs.
 type InquiryService interface {
-	Submit(ctx context.Context, userID uuid.UUID, req dtos.CreateInquiryRequest) (*entities.Inquiry, error)
-	GetByUser(ctx context.Context, userID uuid.UUID, limit, offset int) ([]*entities.Inquiry, error)
-	GetByBroker(ctx context.Context, brokerID uuid.UUID, limit, offset int) ([]*entities.Inquiry, error)
-	GetAll(ctx context.Context, limit, offset int) ([]*entities.Inquiry, error)
-	GetByID(ctx context.Context, id uuid.UUID) (*entities.Inquiry, error)
-	UpdateStatus(ctx context.Context, id, brokerID uuid.UUID, status enums.InquiryStatus) error
-	Delete(ctx context.Context, id uuid.UUID) error
+	Submit(ctx context.Context, userID uuid.UUID, req dtos.CreateInquiryRequest) (*dtos.InquiryDTO, error)
+	GetByUser(ctx context.Context, userID uuid.UUID, page, pageSize int) (*dtos.PaginatedInquiriesDTO, error)
+	GetByBroker(ctx context.Context, brokerID uuid.UUID, page, pageSize int) (*dtos.PaginatedInquiriesDTO, error)
+	GetByProperty(ctx context.Context, brokerID uuid.UUID, brokerRole string, propertyID uuid.UUID, page, pageSize int) (*dtos.PaginatedInquiriesDTO, error)
+	UpdateStatus(ctx context.Context, id, brokerID uuid.UUID, brokerRole string, status enums.InquiryStatus) error
 }
 
 // ContactService interface
@@ -124,10 +137,6 @@ type ContactService interface {
 	RecordContactEvent(ctx context.Context, userID uuid.UUID, propertyID *uuid.UUID, contactType enums.ContactType) error
 	GetBrokerContactEvents(ctx context.Context, brokerID uuid.UUID) ([]*entities.ContactEvent, error)
 	GetContactAnalytics(ctx context.Context, brokerID uuid.UUID) (map[string]int64, error)
-	AddDelalaContact(ctx context.Context, contact *entities.DelalaContact) error
-	UpdateDelalaContact(ctx context.Context, contactID uuid.UUID, contact *entities.DelalaContact) error
-	DeleteDelalaContact(ctx context.Context, contactID uuid.UUID) error
-	SetPrimaryContact(ctx context.Context, contactID uuid.UUID) error
 }
 
 // AnalyticsService interface
@@ -138,13 +147,13 @@ type AnalyticsService interface {
 	GetTopProperties(ctx context.Context, limit int) ([]dtos.TripleStringInt64, error)
 }
 
-// MarketInsightService interface
+// MarketInsightService interface. actorID is the acting admin (audit).
 type MarketInsightService interface {
 	GetAll(ctx context.Context) ([]*entities.MarketObservation, error)
 	GetNeighborhoodStats(ctx context.Context) ([]dtos.NeighborhoodStatDTO, error)
-	Create(ctx context.Context, req dtos.CreateMarketObservationRequest) (*entities.MarketObservation, error)
-	Update(ctx context.Context, id uuid.UUID, req dtos.CreateMarketObservationRequest) error
-	DeleteByID(ctx context.Context, id uuid.UUID) error
+	Create(ctx context.Context, actorID uuid.UUID, req dtos.CreateMarketObservationRequest) (*entities.MarketObservation, error)
+	Update(ctx context.Context, actorID, id uuid.UUID, req dtos.CreateMarketObservationRequest) error
+	DeleteByID(ctx context.Context, actorID, id uuid.UUID) error
 	GetPriceTrends(ctx context.Context, neighborhood string, propertyType *enums.PropertyType) ([]dtos.MarketObservationDTO, error)
 }
 
@@ -154,24 +163,25 @@ type GameService interface {
 	SubmitGuess(ctx context.Context, userID uuid.UUID, req dtos.GuessRequest) (*dtos.GameGuessDTO, error)
 	GetLeaderboard(ctx context.Context, limit int) ([]dtos.LeaderboardEntryDTO, error)
 	GetUserGameHistory(ctx context.Context, userID uuid.UUID) ([]dtos.GameGuessDTO, error)
-	GetUserRank(ctx context.Context, userID uuid.UUID) (int, error)
+	// GetUserRank returns rank (0 = unranked), total points and guess count.
+	GetUserRank(ctx context.Context, userID uuid.UUID) (rank, points, guesses int, err error)
 }
 
-// AdminService interface
+// AdminService interface. actorID is the acting admin (audit + self-guards).
 type AdminService interface {
-	CreateDelala(ctx context.Context, fullName, phoneNumber string, email *string, password string) (*entities.User, error)
+	CreateDelala(ctx context.Context, actorID uuid.UUID, fullName, phoneNumber string, email *string, password string) (*entities.User, error)
 	ListDelalas(ctx context.Context) ([]*entities.User, error)
-	ActivateDelala(ctx context.Context, id uuid.UUID) error
-	DeactivateDelala(ctx context.Context, id uuid.UUID) error
+	ActivateDelala(ctx context.Context, actorID, id uuid.UUID) error
+	DeactivateDelala(ctx context.Context, actorID, id uuid.UUID) error
 	ListCustomers(ctx context.Context) ([]*entities.User, error)
 	GetPlatformAnalytics(ctx context.Context) (*dtos.OverviewAnalyticsDTO, error)
-	GetAllUsers(ctx context.Context) ([]*entities.User, error)
-	UpdateUserRole(ctx context.Context, id uuid.UUID, role enums.UserRole) error
-	GetAllProperties(ctx context.Context) ([]*entities.Property, error)
-	FeatureProperty(ctx context.Context, id uuid.UUID) error
-	DeleteProperty(ctx context.Context, id uuid.UUID) error
+	GetAllUsers(ctx context.Context, page, pageSize int) ([]*entities.User, int64, error)
+	UpdateUserRole(ctx context.Context, actorID, id uuid.UUID, role enums.UserRole) error
+	GetAllProperties(ctx context.Context) ([]*PropertyWithMedia, error)
+	FeatureProperty(ctx context.Context, actorID, id uuid.UUID, featured bool) error
+	DeleteProperty(ctx context.Context, actorID, id uuid.UUID) error
 	GetAllTransactions(ctx context.Context) ([]*entities.Transaction, error)
-	UpdateTransactionStatus(ctx context.Context, id uuid.UUID, status enums.PaymentStatus) error
+	UpdateTransactionStatus(ctx context.Context, actorID, id uuid.UUID, status enums.PaymentStatus) error
 	GetPlatformStats(ctx context.Context) (*dtos.OverviewAnalyticsDTO, error)
 	GetAuditLogs(ctx context.Context, limit, offset int) ([]*entities.AuditLog, error)
 }

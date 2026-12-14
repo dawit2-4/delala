@@ -1,25 +1,15 @@
-const PREFIX = 'delala_demo_';
-
-export function readStore<T>(key: string, fallback: T): T {
-  if (typeof window === 'undefined') return fallback;
-  try {
-    const raw = window.localStorage.getItem(PREFIX + key);
-    if (!raw) return fallback;
-    return JSON.parse(raw) as T;
-  } catch {
-    return fallback;
-  }
+// localStorage demo persistence was removed during the Delala completion work
+// (2026-12-14). Auth tokens are managed in lib/api.ts; all marketplace data
+// comes from the Go backend. Kept as a no-op module so stale imports do not
+// silently resurrect mock state.
+export function readStore<T>(_key: string, fallback: T): T {
+  return fallback;
 }
 
-export function writeStore<T>(key: string, value: T): void {
-  if (typeof window === 'undefined') return;
-  try {
-    window.localStorage.setItem(PREFIX + key, JSON.stringify(value));
-  } catch {
-    // storage full or unavailable — demo data only, safe to ignore
-  }
+export function writeStore(_key: string, _value: unknown): void {
+  // intentionally no-op
 }
 
-export function uid(prefix = 'id'): string {
-  return `${prefix}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
+export function uid(prefix: string): string {
+  return `${prefix}-${Math.random().toString(36).slice(2, 10)}`;
 }

@@ -1,6 +1,9 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { useRouter } from 'next/navigation';
+import { toast } from 'sonner';
+import { useAuth } from '@/lib/auth-context';
 import Link from 'next/link';
 import { ChevronLeft, ChevronRight, Play, X, Heart, MapPin, BedDouble, Bath, Maximize, Home, CalendarDays, Eye } from 'lucide-react';
 import type { Property } from '@/types';
@@ -18,7 +21,15 @@ interface PropertyGalleryProps {
 export function PropertyGallery({ property }: PropertyGalleryProps) {
   const [index, setIndex] = useState(0);
   const [fullOpen, setFullOpen] = useState(false);
-  const [favorited, setFavorited] = useState(() => favoritesApi.list().includes(property.id));
+  const [favorited, setFavorited] = useState(false);
+  const { user } = useAuth();
+  const router = useRouter();
+  useEffect(() => {
+    let live = true;
+    if (user) favoritesApi.check(property.id).then((v) => { if (live) setFavorited(v); });
+    else setFavorited(false);
+    return () => { live = false; };
+  }, [property.id, user]);
   const media = property.media;
 
   const current = media[index];
@@ -30,9 +41,17 @@ export function PropertyGallery({ property }: PropertyGalleryProps) {
   function next() {
     setIndex((i) => (i + 1) % media.length);
   }
-  function toggleFavorite() {
-    const next = favoritesApi.toggle(property.id);
-    setFavorited(next.includes(property.id));
+  async function toggleFavorite() {
+    if (!user) { router.push(`/login?next=/properties/${property.id}`); return; }
+    const next = !favorited;
+    setFavorited(next);
+    try {
+      if (next) await favoritesApi.add(property.id);
+      else await favoritesApi.remove(property.id);
+    } catch (err) {
+      setFavorited(!next);
+      toast.error(err instanceof Error ? err.message : 'Could not update favorites');
+    }
   }
 
   return (
@@ -40,7 +59,7 @@ export function PropertyGallery({ property }: PropertyGalleryProps) {
       <div className="relative aspect-[16/10] overflow-hidden rounded-2xl border border-border/60 bg-card">
         {isVideo ? (
           <video src={current.url} controls playsInline className="h-full w-full bg-black object-contain" />
-        ) : current?.url.startsWith('gradient:') ? (
+        ) : !current || current.url.startsWith('gradient:') ? (
           <button className="block h-full w-full text-left" onClick={() => setFullOpen(true)} aria-label="View full screen">
             <MediaPlaceholder seed={property.title} className="h-full w-full" />
           </button>

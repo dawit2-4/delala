@@ -98,7 +98,7 @@ func (r *FavoriteRepository) scanFavorite(row pgx.Row) (*entities.Favorite, erro
 }
 
 func (r *FavoriteRepository) scanFavorites(rows pgx.Rows) ([]*entities.Favorite, error) {
-	var favorites []*entities.Favorite
+	favorites := []*entities.Favorite{}
 	for rows.Next() {
 		favorite, err := r.scanFavorite(rows)
 		if err != nil {

@@ -258,10 +258,10 @@ var Migrations = []Migration{
 			CREATE INDEX IF NOT EXISTS idx_property_features_property ON property_features(property_id);
 		`,
 	},
-		{
-			Version: 13,
-			Name:    "create_delala_contacts_table",
-			SQL: `
+	{
+		Version: 13,
+		Name:    "create_delala_contacts_table",
+		SQL: `
 				CREATE TABLE IF NOT EXISTS delala_contacts (
 					id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
 					full_name VARCHAR(255) NOT NULL,
@@ -271,8 +271,121 @@ var Migrations = []Migration{
 					created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 				);
 			`,
-		},
-	}
+	},
+	{
+		Version: 14,
+		Name:    "auth_codes_refresh_tokens_email_verified",
+		SQL: `
+			ALTER TABLE users ADD COLUMN IF NOT EXISTS email_verified BOOLEAN NOT NULL DEFAULT false;
+
+			CREATE TABLE IF NOT EXISTS auth_codes (
+				id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+				user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+				purpose VARCHAR(30) NOT NULL,
+				code_hash VARCHAR(128) NOT NULL,
+				expires_at TIMESTAMPTZ NOT NULL,
+				used_at TIMESTAMPTZ,
+				attempts INTEGER NOT NULL DEFAULT 0,
+				created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+			);
+			CREATE INDEX IF NOT EXISTS idx_auth_codes_user_purpose
+				ON auth_codes(user_id, purpose, created_at DESC);
+
+			CREATE TABLE IF NOT EXISTS refresh_tokens (
+				id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+				user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+				token_hash VARCHAR(128) NOT NULL UNIQUE,
+				expires_at TIMESTAMPTZ NOT NULL,
+				revoked_at TIMESTAMPTZ,
+				created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+			);
+			CREATE INDEX IF NOT EXISTS idx_refresh_tokens_user ON refresh_tokens(user_id);
+		`,
+	},
+	{
+		Version: 15,
+		Name:    "delala_contacts_user_link_and_index_fixes",
+		SQL: `
+			ALTER TABLE delala_contacts
+				ADD COLUMN IF NOT EXISTS user_id UUID REFERENCES users(id) ON DELETE CASCADE;
+			CREATE UNIQUE INDEX IF NOT EXISTS idx_delala_contacts_user
+				ON delala_contacts(user_id) WHERE user_id IS NOT NULL;
+
+			-- idx_transactions_broker indexed property_id (duplicate of
+			-- idx_transactions_property); brokers are reached via properties,
+			-- so index the buyer instead.
+			DROP INDEX IF EXISTS idx_transactions_broker;
+			CREATE INDEX IF NOT EXISTS idx_transactions_buyer ON transactions(buyer_id);
+			CREATE INDEX IF NOT EXISTS idx_transactions_status ON transactions(payment_status);
+
+			CREATE UNIQUE INDEX IF NOT EXISTS idx_property_features_unique
+				ON property_features(property_id, feature);
+			CREATE INDEX IF NOT EXISTS idx_properties_status_created
+				ON properties(status, created_at DESC);
+			CREATE INDEX IF NOT EXISTS idx_properties_broker_status
+				ON properties(broker_id, status);
+			CREATE INDEX IF NOT EXISTS idx_inquiries_property_created
+				ON inquiries(property_id, created_at DESC);
+			CREATE INDEX IF NOT EXISTS idx_favorites_user_created
+				ON favorites(user_id, created_at DESC);
+			CREATE INDEX IF NOT EXISTS idx_contact_events_property_type
+				ON contact_events(property_id, contact_type);
+			CREATE INDEX IF NOT EXISTS idx_audit_logs_action_created
+				ON audit_logs(action, created_at DESC);
+			CREATE INDEX IF NOT EXISTS idx_market_obs_neighborhood_date
+				ON market_observations(neighborhood, observation_date DESC);
+			CREATE INDEX IF NOT EXISTS idx_game_guesses_points
+				ON game_guesses(user_id, points);
+			-- At most one active game round at a time.
+			CREATE UNIQUE INDEX IF NOT EXISTS idx_game_rounds_single_active
+				ON game_rounds(is_active) WHERE is_active = true;
+		`,
+	},
+	{
+		Version: 16,
+		Name:    "normalize_roles_and_check_constraints",
+		SQL: `
+			UPDATE users SET role = 'SUPER_ADMIN' WHERE role = 'ADMIN';
+
+			DO $$ BEGIN
+				ALTER TABLE users ADD CONSTRAINT chk_users_role
+					CHECK (role IN ('CUSTOMER', 'DELALA', 'SUPER_ADMIN'));
+			EXCEPTION WHEN duplicate_object THEN NULL; END $$;
+			DO $$ BEGIN
+				ALTER TABLE properties ADD CONSTRAINT chk_properties_status
+					CHECK (status IN ('AVAILABLE', 'RESERVED', 'SOLD', 'INACTIVE'));
+			EXCEPTION WHEN duplicate_object THEN NULL; END $$;
+			DO $$ BEGIN
+				ALTER TABLE properties ADD CONSTRAINT chk_properties_type
+					CHECK (property_type IN ('HOUSE', 'APARTMENT', 'VILLA', 'CONDOMINIUM', 'LAND'));
+			EXCEPTION WHEN duplicate_object THEN NULL; END $$;
+			DO $$ BEGIN
+				ALTER TABLE properties ADD CONSTRAINT chk_properties_price
+					CHECK (price_etb > 0);
+			EXCEPTION WHEN duplicate_object THEN NULL; END $$;
+			DO $$ BEGIN
+				ALTER TABLE inquiries ADD CONSTRAINT chk_inquiries_status
+					CHECK (status IN ('NEW', 'CONTACTED', 'VIEWING_SCHEDULED', 'NEGOTIATING', 'COMPLETED', 'CANCELLED'));
+			EXCEPTION WHEN duplicate_object THEN NULL; END $$;
+			DO $$ BEGIN
+				ALTER TABLE property_media ADD CONSTRAINT chk_property_media_type
+					CHECK (media_type IN ('IMAGE', 'VIDEO'));
+			EXCEPTION WHEN duplicate_object THEN NULL; END $$;
+			DO $$ BEGIN
+				ALTER TABLE contact_events ADD CONSTRAINT chk_contact_events_type
+					CHECK (contact_type IN ('PHONE_REVEAL', 'WHATSAPP_CLICK', 'PHONE_CLICK'));
+			EXCEPTION WHEN duplicate_object THEN NULL; END $$;
+			DO $$ BEGIN
+				ALTER TABLE transactions ADD CONSTRAINT chk_transactions_status
+					CHECK (payment_status IN ('PENDING', 'PARTIAL', 'COMPLETED', 'FAILED', 'REFUNDED'));
+			EXCEPTION WHEN duplicate_object THEN NULL; END $$;
+			DO $$ BEGIN
+				ALTER TABLE auth_codes ADD CONSTRAINT chk_auth_codes_purpose
+					CHECK (purpose IN ('email_verification', 'password_reset'));
+			EXCEPTION WHEN duplicate_object THEN NULL; END $$;
+		`,
+	},
+}
 
 type Migration struct {
 	Version int
@@ -281,8 +394,19 @@ type Migration struct {
 }
 
 func RunMigrations(ctx context.Context, pool *pgxpool.Pool) error {
+	// Serialize concurrent startups so two instances cannot race migrations.
+	conn, err := pool.Acquire(ctx)
+	if err != nil {
+		return fmt.Errorf("failed to acquire migration connection: %w", err)
+	}
+	defer conn.Release()
+	if _, err := conn.Exec(ctx, "SELECT pg_advisory_lock($1)", 727272); err != nil {
+		return fmt.Errorf("failed to lock migrations: %w", err)
+	}
+	defer conn.Exec(ctx, "SELECT pg_advisory_unlock($1)", 727272)
+
 	// Create migrations table if not exists
-	_, err := pool.Exec(ctx, `
+	_, err = pool.Exec(ctx, `
 		CREATE TABLE IF NOT EXISTS schema_migrations (
 			version INTEGER PRIMARY KEY,
 			name VARCHAR(255) NOT NULL,
@@ -309,7 +433,7 @@ func RunMigrations(ctx context.Context, pool *pgxpool.Pool) error {
 
 		// Check if already applied
 		var exists bool
-		err = pool.QueryRow(ctx, "SELECT 1 FROM schema_migrations WHERE version = $1", migration.Version).Scan(&exists)
+		err = pool.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM schema_migrations WHERE version = $1)", migration.Version).Scan(&exists)
 		if err == nil && exists {
 			log.Info().Int("version", migration.Version).Str("name", migration.Name).Msg("Migration already applied, skipping")
 			continue

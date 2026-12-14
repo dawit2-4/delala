@@ -1,16 +1,14 @@
 package handlers
 
 import (
-	"errors"
 	"net/http"
-	"strconv"
 
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
 
 	"delala-backend/internal/application/dtos"
 	"delala-backend/internal/application/ports"
-	derrors "delala-backend/internal/domain/errors"
+	"delala-backend/internal/application/services"
 	"delala-backend/internal/presentation/common"
 )
 
@@ -25,203 +23,81 @@ func NewFavoriteHandler(favoriteService ports.FavoriteService) *FavoriteHandler 
 func (h *FavoriteHandler) Add(c *gin.Context) {
 	userID, ok := common.GetUserIDFromContext(c)
 	if !ok {
-		c.JSON(http.StatusUnauthorized, dtos.ErrorResponse{
-			Success: false,
-			Message: "Unauthorized",
-			ErrorCode: common.StringPtr("UNAUTHORIZED"),
-		})
+		common.RespondUnauthorized(c)
 		return
 	}
-
-	var req dtos.CreateInquiryRequest
+	var req dtos.FavoriteRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
-		c.JSON(http.StatusBadRequest, dtos.ErrorResponse{
-			Success: false,
-			Message: "Invalid request body",
-			ErrorCode: common.StringPtr("VALIDATION_ERROR"),
-		})
+		common.RespondValidationError(c, err)
 		return
 	}
-
 	propertyID, err := uuid.Parse(req.PropertyID)
 	if err != nil {
-		c.JSON(http.StatusBadRequest, dtos.ErrorResponse{
-			Success: false,
-			Message: "Invalid property ID",
-			ErrorCode: common.StringPtr("VALIDATION_ERROR"),
-		})
+		common.RespondBadRequest(c, "Invalid property ID")
 		return
 	}
-
 	if err := h.favoriteService.Add(c.Request.Context(), userID, propertyID); err != nil {
-		h.handleError(c, err)
+		common.RespondError(c, err)
 		return
 	}
-
-	c.JSON(http.StatusCreated, dtos.SuccessResponse{
-		Success: true,
-		Message: "Property added to favorites",
-	})
+	c.JSON(http.StatusCreated, dtos.SuccessResponse{Success: true, Message: "Property added to favorites"})
 }
 
 func (h *FavoriteHandler) Remove(c *gin.Context) {
 	userID, ok := common.GetUserIDFromContext(c)
 	if !ok {
-		c.JSON(http.StatusUnauthorized, dtos.ErrorResponse{
-			Success: false,
-			Message: "Unauthorized",
-			ErrorCode: common.StringPtr("UNAUTHORIZED"),
-		})
+		common.RespondUnauthorized(c)
 		return
 	}
-
-	propertyIDStr := c.Param("propertyId")
-	propertyID, err := uuid.Parse(propertyIDStr)
+	propertyID, err := uuid.Parse(c.Param("propertyId"))
 	if err != nil {
-		c.JSON(http.StatusBadRequest, dtos.ErrorResponse{
-			Success: false,
-			Message: "Invalid property ID",
-			ErrorCode: common.StringPtr("VALIDATION_ERROR"),
-		})
+		common.RespondBadRequest(c, "Invalid property ID")
 		return
 	}
-
 	if err := h.favoriteService.Remove(c.Request.Context(), userID, propertyID); err != nil {
-		h.handleError(c, err)
+		common.RespondError(c, err)
 		return
 	}
-
-	c.JSON(http.StatusOK, dtos.SuccessResponse{
-		Success: true,
-		Message: "Property removed from favorites",
-	})
+	c.JSON(http.StatusOK, dtos.SuccessResponse{Success: true, Message: "Property removed from favorites"})
 }
 
+// List returns the actual favorited properties, paginated.
 func (h *FavoriteHandler) List(c *gin.Context) {
 	userID, ok := common.GetUserIDFromContext(c)
 	if !ok {
-		c.JSON(http.StatusUnauthorized, dtos.ErrorResponse{
-			Success: false,
-			Message: "Unauthorized",
-			ErrorCode: common.StringPtr("UNAUTHORIZED"),
-		})
+		common.RespondUnauthorized(c)
 		return
 	}
-
-	page := 1
-	pageSize := 20
-	if p := c.Query("page"); p != "" {
-		if parsed, err := strconv.Atoi(p); err == nil && parsed > 0 {
-			page = parsed
-		}
-	}
-	if ps := c.Query("pageSize"); ps != "" {
-		if parsed, err := strconv.Atoi(ps); err == nil && parsed > 0 {
-			pageSize = parsed
-		}
-	}
-
-	favorites, err := h.favoriteService.ListByUser(c.Request.Context(), userID)
+	page, pageSize := common.Pagination(c, 20)
+	result, err := h.favoriteService.ListProperties(c.Request.Context(), userID, page, pageSize)
 	if err != nil {
-		h.handleError(c, err)
+		common.RespondError(c, err)
 		return
 	}
-
-	items := make([]dtos.FavoriteDTO, len(favorites))
-	for i, f := range favorites {
-		items[i] = dtos.FavoriteDTO{
-			ID:        f.ID.String(),
-			UserID:    f.UserID.String(),
-			PropertyID: f.PropertyID.String(),
-			CreatedAt: f.CreatedAt.Format("2006-01-02T15:04:05Z"),
-		}
+	items := make([]dtos.PropertyDTO, 0, len(result.Items))
+	for _, item := range result.Items {
+		items = append(items, services.PropertyWithMediaToDTO(item))
 	}
-
-	// Apply pagination
-	start := (page - 1) * pageSize
-	end := start + pageSize
-	if start > len(items) {
-		start = len(items)
-	}
-	if end > len(items) {
-		end = len(items)
-	}
-	_ = items[start:end]
-
 	c.JSON(http.StatusOK, dtos.PaginatedPropertiesDTO{
-		Items:    []dtos.PropertyDTO{}, // Would need to fetch full properties
-		Total:    int64(len(items)),
-		Page:     page,
-		PageSize: pageSize,
+		Items: items, Total: result.Total, Page: result.Page, PageSize: result.PageSize,
 	})
 }
 
 func (h *FavoriteHandler) Check(c *gin.Context) {
 	userID, ok := common.GetUserIDFromContext(c)
 	if !ok {
-		c.JSON(http.StatusUnauthorized, dtos.ErrorResponse{
-			Success: false,
-			Message: "Unauthorized",
-			ErrorCode: common.StringPtr("UNAUTHORIZED"),
-		})
+		common.RespondUnauthorized(c)
 		return
 	}
-
-	propertyIDStr := c.Param("propertyId")
-	propertyID, err := uuid.Parse(propertyIDStr)
+	propertyID, err := uuid.Parse(c.Param("propertyId"))
 	if err != nil {
-		c.JSON(http.StatusBadRequest, dtos.ErrorResponse{
-			Success: false,
-			Message: "Invalid property ID",
-			ErrorCode: common.StringPtr("VALIDATION_ERROR"),
-		})
+		common.RespondBadRequest(c, "Invalid property ID")
 		return
 	}
-
 	isFavorite, err := h.favoriteService.IsFavorite(c.Request.Context(), userID, propertyID)
 	if err != nil {
-		h.handleError(c, err)
+		common.RespondError(c, err)
 		return
 	}
-
 	c.JSON(http.StatusOK, gin.H{"isFavorite": isFavorite})
-}
-
-func (h *FavoriteHandler) handleError(c *gin.Context, err error) {
-	var domainErr *derrors.DomainError
-	if errors.As(err, &domainErr) {
-		switch domainErr.Code {
-		case "VALIDATION_ERROR":
-			c.JSON(http.StatusBadRequest, dtos.ErrorResponse{
-				Success: false,
-				Message: domainErr.Message,
-				ErrorCode: common.StringPtr(domainErr.Code),
-			})
-		case "NOT_FOUND":
-			c.JSON(http.StatusNotFound, dtos.ErrorResponse{
-				Success: false,
-				Message: domainErr.Message,
-				ErrorCode: common.StringPtr(domainErr.Code),
-			})
-		case "CONFLICT":
-			c.JSON(http.StatusConflict, dtos.ErrorResponse{
-				Success: false,
-				Message: domainErr.Message,
-				ErrorCode: common.StringPtr(domainErr.Code),
-			})
-		default:
-			c.JSON(http.StatusInternalServerError, dtos.ErrorResponse{
-				Success: false,
-				Message: "Internal server error",
-				ErrorCode: common.StringPtr("INTERNAL_ERROR"),
-			})
-		}
-		return
-	}
-
-	c.JSON(http.StatusInternalServerError, dtos.ErrorResponse{
-		Success: false,
-		Message: "Internal server error",
-		ErrorCode: common.StringPtr("INTERNAL_ERROR"),
-	})
 }

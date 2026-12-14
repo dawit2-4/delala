@@ -43,10 +43,6 @@ export default function AboutPage() {
         </Button>
       </div>
 
-      <p className="mt-10 text-center text-xs leading-relaxed text-muted-foreground">
-        Demo notice: listings marked &quot;Demo&quot; are sample properties created to illustrate the
-        marketplace and are not real offers.
-      </p>
     </div>
   );
 }

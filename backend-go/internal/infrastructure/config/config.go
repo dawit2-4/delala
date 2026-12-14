@@ -1,11 +1,16 @@
 package config
 
 import (
+	"crypto/rand"
+	"encoding/hex"
+	"fmt"
 	"os"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/joho/godotenv"
+	"github.com/rs/zerolog/log"
 )
 
 type DatabaseConfig struct {
@@ -19,14 +24,19 @@ type DatabaseConfig struct {
 }
 
 func (d DatabaseConfig) ConnectionString() string {
-	return "host=" + d.Host + " port=" + d.Port + " user=" + d.User +
-		" password=" + d.Password + " dbname=" + d.Name + " sslmode=" + d.SSLMode
+	// Quote values so passwords containing spaces or quotes cannot break or
+	// inject connection parameters.
+	quote := func(v string) string {
+		return "'" + strings.ReplaceAll(strings.ReplaceAll(v, `\`, `\\`), `'`, `\'`) + "'"
+	}
+	return "host=" + quote(d.Host) + " port=" + quote(d.Port) + " user=" + quote(d.User) +
+		" password=" + quote(d.Password) + " dbname=" + quote(d.Name) + " sslmode=" + quote(d.SSLMode)
 }
 
 type JWTConfig struct {
-	Secret              string
-	AccessTokenExpiry   time.Duration
-	RefreshTokenExpiry  time.Duration
+	Secret             string
+	AccessTokenExpiry  time.Duration
+	RefreshTokenExpiry time.Duration
 }
 
 type CloudinaryConfig struct {
@@ -35,49 +45,92 @@ type CloudinaryConfig struct {
 	APISecret string
 }
 
+func (c CloudinaryConfig) Configured() bool {
+	return c.CloudName != "" && c.APIKey != "" && c.APISecret != ""
+}
+
+type SMTPConfig struct {
+	Host string
+	Port int
+	User string
+	Pass string
+	From string
+}
+
+func (s SMTPConfig) Configured() bool {
+	return s.Host != "" && s.From != ""
+}
+
 type ServerConfig struct {
 	Host string
 	Port int
 }
 
 type BrokerConfig struct {
-	DefaultPhone     string
-	DefaultWhatsApp  string
-	DefaultFullName  string
+	DefaultPhone    string
+	DefaultWhatsApp string
+	DefaultFullName string
 }
 
 type AdminConfig struct {
-	Phone     string
-	Password  string
-	FullName  string
-	Email     string
+	Phone    string
+	Password string
+	FullName string
+	Email    string
 }
 
 type AppConfig struct {
-	Database    DatabaseConfig
-	JWT         JWTConfig
-	Cloudinary  CloudinaryConfig
-	Server      ServerConfig
-	Broker      BrokerConfig
-	Admin       AdminConfig
-	FrontendURL string
+	AppEnv        string // "development" | "production" | "test"
+	Database      DatabaseConfig
+	JWT           JWTConfig
+	Cloudinary    CloudinaryConfig
+	SMTP          SMTPConfig
+	Server        ServerConfig
+	Broker        BrokerConfig
+	Admin         AdminConfig
+	FrontendURL   string   // raw FRONTEND_URL value
+	CORSOrigins   []string // parsed FRONTEND_URL (comma-separated)
+	UploadDir     string
+	PublicBaseURL string // optional; makes uploaded-file URLs absolute
+}
+
+func (c *AppConfig) IsProduction() bool { return c.AppEnv == "production" }
+func (c *AppConfig) IsDevelopment() bool {
+	return c.AppEnv == "development" || c.AppEnv == "dev" || c.AppEnv == "test"
+}
+
+// placeholderSecrets are values that must never be used as real secrets.
+func looksLikePlaceholder(secret string) bool {
+	lower := strings.ToLower(secret)
+	for _, marker := range []string{
+		"change-me", "changeme", "change_me", "example", "placeholder",
+		"your-secret", "your_secret", "dev-secret", "development-secret",
+		"default-secret", "secret123", "password123",
+	} {
+		if strings.Contains(lower, marker) {
+			return true
+		}
+	}
+	return false
 }
 
 func Load() (*AppConfig, error) {
 	_ = godotenv.Load()
 
-	return &AppConfig{
+	appEnv := strings.ToLower(getEnv("APP_ENV", "development"))
+	cfg := &AppConfig{
+		AppEnv: appEnv,
 		Database: DatabaseConfig{
 			Host:     getEnv("DATABASE_HOST", "localhost"),
 			Port:     getEnv("DATABASE_PORT", "5437"),
 			User:     getEnv("DATABASE_USER", "delala_user"),
-			Password: getEnv("DATABASE_PASSWORD", "delala_password"),
+			Password: getEnv("DATABASE_PASSWORD", ""),
 			Name:     getEnv("DATABASE_NAME", "delala"),
 			SSLMode:  getEnv("DATABASE_SSL_MODE", "disable"),
 			PoolSize: getEnvInt("DATABASE_POOL_SIZE", 10),
 		},
 		JWT: JWTConfig{
-			Secret:             getEnv("JWT_SECRET", "your-super-secret-jwt-key-change-in-production"),
+			Secret:             getEnv("JWT_SECRET", ""),
 			AccessTokenExpiry:  time.Duration(getEnvInt("JWT_ACCESS_TOKEN_EXPIRY_MINUTES", 15)) * time.Minute,
 			RefreshTokenExpiry: time.Duration(getEnvInt("JWT_REFRESH_TOKEN_EXPIRY_DAYS", 7)) * 24 * time.Hour,
 		},
@@ -85,6 +138,13 @@ func Load() (*AppConfig, error) {
 			CloudName: getEnv("CLOUDINARY_CLOUD_NAME", ""),
 			APIKey:    getEnv("CLOUDINARY_API_KEY", ""),
 			APISecret: getEnv("CLOUDINARY_API_SECRET", ""),
+		},
+		SMTP: SMTPConfig{
+			Host: getEnv("SMTP_HOST", ""),
+			Port: getEnvInt("SMTP_PORT", 587),
+			User: getEnv("SMTP_USER", ""),
+			Pass: getEnv("SMTP_PASS", ""),
+			From: getEnv("SMTP_FROM", ""),
 		},
 		Server: ServerConfig{
 			Host: getEnv("SERVER_HOST", "0.0.0.0"),
@@ -101,8 +161,85 @@ func Load() (*AppConfig, error) {
 			FullName: getEnv("ADMIN_FULL_NAME", "Super Admin"),
 			Email:    getEnv("ADMIN_EMAIL", ""),
 		},
-		FrontendURL: getEnv("FRONTEND_URL", "http://localhost:3000"),
-	}, nil
+		FrontendURL:   getEnv("FRONTEND_URL", "http://localhost:3000"),
+		UploadDir:     getEnv("UPLOAD_DIR", "uploads"),
+		PublicBaseURL: strings.TrimRight(getEnv("PUBLIC_BASE_URL", ""), "/"),
+	}
+
+	for _, origin := range strings.Split(cfg.FrontendURL, ",") {
+		if origin = strings.TrimSpace(origin); origin != "" {
+			cfg.CORSOrigins = append(cfg.CORSOrigins, strings.TrimRight(origin, "/"))
+		}
+	}
+	if cfg.IsDevelopment() {
+		for _, dev := range []string{
+			"http://localhost:3000", "http://localhost:3001",
+			"http://127.0.0.1:3000", "http://127.0.0.1:3001",
+		} {
+			found := false
+			for _, o := range cfg.CORSOrigins {
+				if o == dev {
+					found = true
+				}
+			}
+			if !found {
+				cfg.CORSOrigins = append(cfg.CORSOrigins, dev)
+			}
+		}
+	}
+
+	if err := cfg.validate(); err != nil {
+		return nil, err
+	}
+	return cfg, nil
+}
+
+func (c *AppConfig) validate() error {
+	if c.JWT.AccessTokenExpiry <= 0 || c.JWT.RefreshTokenExpiry <= 0 {
+		return fmt.Errorf("JWT token expiry values must be positive")
+	}
+	if c.Database.PoolSize < 1 || c.Database.PoolSize > 100 {
+		return fmt.Errorf("DATABASE_POOL_SIZE must be between 1 and 100")
+	}
+	if c.Server.Port < 1 || c.Server.Port > 65535 {
+		return fmt.Errorf("SERVER_PORT must be between 1 and 65535")
+	}
+
+	if c.IsProduction() {
+		if len(c.JWT.Secret) < 32 || looksLikePlaceholder(c.JWT.Secret) {
+			return fmt.Errorf("JWT_SECRET must be set to a strong random value of at least 32 characters in production")
+		}
+		if c.Database.Password == "" {
+			return fmt.Errorf("DATABASE_PASSWORD must be set in production")
+		}
+		if len(c.CORSOrigins) == 0 {
+			return fmt.Errorf("FRONTEND_URL must be set in production (used for CORS)")
+		}
+		for _, origin := range c.CORSOrigins {
+			if origin == "*" {
+				return fmt.Errorf("FRONTEND_URL must not be * in production")
+			}
+		}
+		if !c.SMTP.Configured() {
+			log.Warn().Msg("SMTP is not configured: verification/reset emails will fail in production")
+		}
+		return nil
+	}
+
+	// Development: never fall back to a known/default secret. Generate an
+	// ephemeral one so local runs work without committing secrets; tokens
+	// simply stop validating across restarts.
+	if c.JWT.Secret == "" || looksLikePlaceholder(c.JWT.Secret) {
+		buf := make([]byte, 32)
+		if _, err := rand.Read(buf); err != nil {
+			return fmt.Errorf("failed to generate ephemeral JWT secret: %w", err)
+		}
+		c.JWT.Secret = hex.EncodeToString(buf)
+		log.Warn().Msg("JWT_SECRET not set (or placeholder): using an ephemeral development secret; set JWT_SECRET in .env for stable tokens")
+	} else if len(c.JWT.Secret) < 16 {
+		log.Warn().Msg("JWT_SECRET is short (<16 chars); use at least 32 random characters outside local development")
+	}
+	return nil
 }
 
 func getEnv(key, defaultValue string) string {
@@ -117,13 +254,7 @@ func getEnvInt(key string, defaultValue int) int {
 		if intVal, err := strconv.Atoi(value); err == nil {
 			return intVal
 		}
-	}
-	return defaultValue
-}
-
-func getEnvBool(key string, defaultValue bool) bool {
-	if value := os.Getenv(key); value != "" {
-		return value == "true" || value == "1"
+		log.Warn().Str("key", key).Msg("Ignoring non-integer environment value")
 	}
 	return defaultValue
 }

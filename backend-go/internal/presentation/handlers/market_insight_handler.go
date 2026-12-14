@@ -1,7 +1,6 @@
 package handlers
 
 import (
-	"errors"
 	"net/http"
 
 	"github.com/gin-gonic/gin"
@@ -10,7 +9,6 @@ import (
 	"delala-backend/internal/application/dtos"
 	"delala-backend/internal/application/ports"
 	"delala-backend/internal/domain/enums"
-	derrors "delala-backend/internal/domain/errors"
 	"delala-backend/internal/presentation/common"
 )
 
@@ -25,7 +23,7 @@ func NewMarketInsightHandler(marketInsightService ports.MarketInsightService) *M
 func (h *MarketInsightHandler) GetAll(c *gin.Context) {
 	observations, err := h.marketInsightService.GetAll(c.Request.Context())
 	if err != nil {
-		h.handleError(c, err)
+		common.RespondError(c, err)
 		return
 	}
 
@@ -38,7 +36,7 @@ func (h *MarketInsightHandler) GetAll(c *gin.Context) {
 		}
 		var priceEtb *int64
 		if o.PriceEtb != nil {
-			pe := o.PriceEtb.Cents()
+			pe := o.PriceEtb.ETBWhole()
 			priceEtb = &pe
 		}
 		items[i] = dtos.MarketObservationDTO{
@@ -59,28 +57,31 @@ func (h *MarketInsightHandler) GetAll(c *gin.Context) {
 func (h *MarketInsightHandler) GetNeighborhoodStats(c *gin.Context) {
 	stats, err := h.marketInsightService.GetNeighborhoodStats(c.Request.Context())
 	if err != nil {
-		h.handleError(c, err)
+		common.RespondError(c, err)
 		return
 	}
 
+	if stats == nil {
+		stats = []dtos.NeighborhoodStatDTO{}
+	}
 	c.JSON(http.StatusOK, gin.H{"items": stats})
 }
 
 func (h *MarketInsightHandler) Create(c *gin.Context) {
-	// Admin only - would need role middleware
+	actorID, ok := common.GetUserIDFromContext(c)
+	if !ok {
+		common.RespondUnauthorized(c)
+		return
+	}
 	var req dtos.CreateMarketObservationRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
-		c.JSON(http.StatusBadRequest, dtos.ErrorResponse{
-			Success: false,
-			Message: "Invalid request body",
-			ErrorCode: common.StringPtr("VALIDATION_ERROR"),
-		})
+		common.RespondValidationError(c, err)
 		return
 	}
 
-	observation, err := h.marketInsightService.Create(c.Request.Context(), req)
+	observation, err := h.marketInsightService.Create(c.Request.Context(), actorID, req)
 	if err != nil {
-		h.handleError(c, err)
+		common.RespondError(c, err)
 		return
 	}
 
@@ -91,7 +92,7 @@ func (h *MarketInsightHandler) Create(c *gin.Context) {
 	}
 	var priceEtb *int64
 	if observation.PriceEtb != nil {
-		pe := observation.PriceEtb.Cents()
+		pe := observation.PriceEtb.ETBWhole()
 		priceEtb = &pe
 	}
 
@@ -108,13 +109,17 @@ func (h *MarketInsightHandler) Create(c *gin.Context) {
 }
 
 func (h *MarketInsightHandler) Update(c *gin.Context) {
-	// Admin only - would need role middleware
+	actorID, ok := common.GetUserIDFromContext(c)
+	if !ok {
+		common.RespondUnauthorized(c)
+		return
+	}
 	idStr := c.Param("id")
 	id, err := uuid.Parse(idStr)
 	if err != nil {
 		c.JSON(http.StatusBadRequest, dtos.ErrorResponse{
-			Success: false,
-			Message: "Invalid observation ID",
+			Success:   false,
+			Message:   "Invalid observation ID",
 			ErrorCode: common.StringPtr("VALIDATION_ERROR"),
 		})
 		return
@@ -122,16 +127,12 @@ func (h *MarketInsightHandler) Update(c *gin.Context) {
 
 	var req dtos.CreateMarketObservationRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
-		c.JSON(http.StatusBadRequest, dtos.ErrorResponse{
-			Success: false,
-			Message: "Invalid request body",
-			ErrorCode: common.StringPtr("VALIDATION_ERROR"),
-		})
+		common.RespondValidationError(c, err)
 		return
 	}
 
-	if err := h.marketInsightService.Update(c.Request.Context(), id, req); err != nil {
-		h.handleError(c, err)
+	if err := h.marketInsightService.Update(c.Request.Context(), actorID, id, req); err != nil {
+		common.RespondError(c, err)
 		return
 	}
 
@@ -142,20 +143,24 @@ func (h *MarketInsightHandler) Update(c *gin.Context) {
 }
 
 func (h *MarketInsightHandler) Delete(c *gin.Context) {
-	// Admin only - would need role middleware
+	actorID, ok := common.GetUserIDFromContext(c)
+	if !ok {
+		common.RespondUnauthorized(c)
+		return
+	}
 	idStr := c.Param("id")
 	id, err := uuid.Parse(idStr)
 	if err != nil {
 		c.JSON(http.StatusBadRequest, dtos.ErrorResponse{
-			Success: false,
-			Message: "Invalid observation ID",
+			Success:   false,
+			Message:   "Invalid observation ID",
 			ErrorCode: common.StringPtr("VALIDATION_ERROR"),
 		})
 		return
 	}
 
-	if err := h.marketInsightService.DeleteByID(c.Request.Context(), id); err != nil {
-		h.handleError(c, err)
+	if err := h.marketInsightService.DeleteByID(c.Request.Context(), actorID, id); err != nil {
+		common.RespondError(c, err)
 		return
 	}
 
@@ -169,8 +174,8 @@ func (h *MarketInsightHandler) GetPriceTrends(c *gin.Context) {
 	neighborhood := c.Query("neighborhood")
 	if neighborhood == "" {
 		c.JSON(http.StatusBadRequest, dtos.ErrorResponse{
-			Success: false,
-			Message: "Neighborhood parameter required",
+			Success:   false,
+			Message:   "Neighborhood parameter required",
 			ErrorCode: common.StringPtr("VALIDATION_ERROR"),
 		})
 		return
@@ -178,54 +183,22 @@ func (h *MarketInsightHandler) GetPriceTrends(c *gin.Context) {
 
 	var propertyType *enums.PropertyType
 	if pt := c.Query("propertyType"); pt != "" {
-		parsed := enums.PropertyType(pt)
+		parsed, err := enums.ParsePropertyType(pt)
+		if err != nil {
+			common.RespondBadRequest(c, err.Error())
+			return
+		}
 		propertyType = &parsed
 	}
 
 	trends, err := h.marketInsightService.GetPriceTrends(c.Request.Context(), neighborhood, propertyType)
 	if err != nil {
-		h.handleError(c, err)
+		common.RespondError(c, err)
 		return
 	}
 
+	if trends == nil {
+		trends = []dtos.MarketObservationDTO{}
+	}
 	c.JSON(http.StatusOK, gin.H{"items": trends})
-}
-
-func (h *MarketInsightHandler) handleError(c *gin.Context, err error) {
-	var domainErr *derrors.DomainError
-	if errors.As(err, &domainErr) {
-		switch domainErr.Code {
-		case "VALIDATION_ERROR":
-			c.JSON(http.StatusBadRequest, dtos.ErrorResponse{
-				Success: false,
-				Message: domainErr.Message,
-				ErrorCode: common.StringPtr(domainErr.Code),
-			})
-		case "NOT_FOUND":
-			c.JSON(http.StatusNotFound, dtos.ErrorResponse{
-				Success: false,
-				Message: domainErr.Message,
-				ErrorCode: common.StringPtr(domainErr.Code),
-			})
-		case "FORBIDDEN":
-			c.JSON(http.StatusForbidden, dtos.ErrorResponse{
-				Success: false,
-				Message: domainErr.Message,
-				ErrorCode: common.StringPtr(domainErr.Code),
-			})
-		default:
-			c.JSON(http.StatusInternalServerError, dtos.ErrorResponse{
-				Success: false,
-				Message: "Internal server error",
-				ErrorCode: common.StringPtr("INTERNAL_ERROR"),
-			})
-		}
-		return
-	}
-
-	c.JSON(http.StatusInternalServerError, dtos.ErrorResponse{
-		Success: false,
-		Message: "Internal server error",
-		ErrorCode: common.StringPtr("INTERNAL_ERROR"),
-	})
 }

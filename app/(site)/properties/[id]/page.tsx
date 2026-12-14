@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import { Phone, MessageCircle, Lock, Send, Heart, LogIn } from 'lucide-react';
-import { propertiesApi, contactApi, inquiriesApi, favoritesApi, trackPropertyView } from '@/lib/api';
+import { propertiesApi, contactApi, inquiriesApi, trackPropertyView } from '@/lib/api';
 import type { Property, BrokerContact } from '@/types';
 import { PropertyGallery, PropertySummaryRow, PropertyMeta } from '@/components/property/property-gallery';
 import { PropertyCard } from '@/components/property/property-card';
@@ -29,7 +29,6 @@ export default function PropertyDetailPage() {
   const [inquiryOpen, setInquiryOpen] = useState(false);
   const [message, setMessage] = useState('');
   const [sending, setSending] = useState(false);
-  const [favorited, setFavorited] = useState(false);
 
   useEffect(() => {
     setLoading(true);
@@ -37,10 +36,9 @@ export default function PropertyDetailPage() {
       .get(params.id)
       .then(async (p) => {
         setProperty(p);
-        setFavorited(favoritesApi.list().includes(p.id));
         trackPropertyView(p.id);
-        const all = await propertiesApi.list({ propertyType: p.propertyType }, 1, 4);
-        setSimilar(all.items.filter((x) => x.id !== p.id).slice(0, 3));
+        const sim = await propertiesApi.similar(p.id).catch(() => []);
+        setSimilar(sim.filter((x) => x.id !== p.id).slice(0, 3));
       })
       .catch(() => setError(true))
       .finally(() => setLoading(false));
@@ -51,8 +49,14 @@ export default function PropertyDetailPage() {
       setRevealOpen(true);
       return;
     }
-    const c = await contactApi.revealBroker(property!.id);
-    setContact(c);
+    try {
+      if (!property?.brokerId) throw new Error('Broker contact is not available for this listing yet.');
+      const c = await contactApi.revealBroker(property.brokerId);
+      await contactApi.recordEvent('PHONE_REVEAL', property.id);
+      setContact(c);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Could not reveal broker contact');
+    }
   }
 
   async function handleWhatsApp() {
@@ -62,15 +66,18 @@ export default function PropertyDetailPage() {
   }
 
   async function submitInquiry() {
-    if (!message.trim()) return;
+    if (message.trim().length < 10) {
+      toast.error('Please write at least 10 characters so the broker can help you.');
+      return;
+    }
     setSending(true);
     try {
       await inquiriesApi.submit({ propertyId: property!.id, message: message.trim() });
       setInquiryOpen(false);
       setMessage('');
       toast.success('Inquiry sent', { description: 'The broker will get back to you soon.' });
-    } catch {
-      toast.error('Could not send your inquiry. Please try again.');
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Could not send your inquiry. Please try again.');
     } finally {
       setSending(false);
     }

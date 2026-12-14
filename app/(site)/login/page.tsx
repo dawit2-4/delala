@@ -101,8 +101,8 @@ function LoginForm() {
             Create an account
           </Link>
         </p>
-        <p className="mt-4 rounded-lg bg-secondary p-3 text-center text-xs leading-relaxed text-muted-foreground">
-          Demo mode: log in as broker with <span className="font-mono font-semibold">+251911000111</span> (any password, 6+ chars).
+        <p className="mt-3 text-center text-sm">
+          <Link href="/forgot-password" className="text-primary hover:underline">Forgot your password?</Link>
         </p>
       </div>
     </div>

@@ -3,6 +3,7 @@ package repositories
 import (
 	"context"
 	"fmt"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -60,7 +61,7 @@ func (r *ContactEventRepository) EventsByDay(ctx context.Context, contactType en
 	query := `
 		SELECT DATE(created_at) as day, COUNT(*) as count
 		FROM contact_events
-		WHERE contact_type = $1 AND created_at >= NOW() - INTERVAL '$2 days'
+		WHERE contact_type = $1 AND created_at >= NOW() - make_interval(days => $2)
 		GROUP BY DATE(created_at)
 		ORDER BY day DESC
 	`
@@ -70,14 +71,14 @@ func (r *ContactEventRepository) EventsByDay(ctx context.Context, contactType en
 	}
 	defer rows.Close()
 
-	var results []dtos.PairStringInt64
+	results := []dtos.PairStringInt64{}
 	for rows.Next() {
-		var day string
+		var day time.Time
 		var count int64
 		if err := rows.Scan(&day, &count); err != nil {
 			return nil, err
 		}
-		results = append(results, dtos.PairStringInt64{Key: day, Value: count})
+		results = append(results, dtos.PairStringInt64{Key: day.Format("2006-01-02"), Value: count})
 	}
 	return results, rows.Err()
 }
@@ -98,6 +99,34 @@ func (r *ContactEventRepository) CountByBrokerID(ctx context.Context, brokerID u
 	var count int64
 	err := r.pool.QueryRow(ctx, query, brokerID, contactType.String()).Scan(&count)
 	return count, err
+}
+
+func (r *ContactEventRepository) FindByBrokerID(ctx context.Context, brokerID uuid.UUID, limit, offset int) ([]*entities.ContactEvent, error) {
+	query := `
+		SELECT ce.id, ce.user_id, ce.property_id, ce.contact_type, ce.created_at
+		FROM contact_events ce
+		JOIN properties p ON p.id = ce.property_id
+		WHERE p.broker_id = $1
+		ORDER BY ce.created_at DESC LIMIT $2 OFFSET $3`
+	rows, err := r.pool.Query(ctx, query, brokerID, limit, offset)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	events := []*entities.ContactEvent{}
+	for rows.Next() {
+		var event entities.ContactEvent
+		var propertyID *uuid.UUID
+		var contactType string
+		if err := rows.Scan(&event.ID, &event.UserID, &propertyID, &contactType, &event.CreatedAt); err != nil {
+			return nil, err
+		}
+		event.PropertyID = propertyID
+		event.ContactType = enums.ContactType(contactType)
+		events = append(events, &event)
+	}
+	return events, rows.Err()
 }
 
 var _ ports.ContactEventRepository = (*ContactEventRepository)(nil)

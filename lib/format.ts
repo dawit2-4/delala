@@ -40,16 +40,18 @@ export function propertyTypeLabel(type: string): string {
     VILLA: 'Villa',
     CONDOMINIUM: 'Condominium',
     LAND: 'Land',
+    COMMERCIAL: 'Commercial',
   };
   return labels[type] ?? type;
 }
 
 export function statusLabel(status: string): string {
-  return status.charAt(0) + status.slice(1).toLowerCase().replace('_', ' ');
+  if (status === 'INACTIVE') return 'Draft';
+  return status.charAt(0) + status.slice(1).toLowerCase().replace(/_/g, ' ');
 }
 
 export function inquiryStatusLabel(status: string): string {
-  return status.charAt(0) + status.slice(1).toLowerCase().replace('_', ' ');
+  return status.charAt(0) + status.slice(1).toLowerCase().replace(/_/g, ' ');
 }
 
 export function maskPhone(phone: string): string {

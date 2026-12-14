@@ -2,6 +2,7 @@ package services
 
 import (
 	"context"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -38,22 +39,21 @@ func NewInquiryService(
 	}
 }
 
-func (s *InquiryService) Submit(ctx context.Context, userID uuid.UUID, req dtos.CreateInquiryRequest) (*entities.Inquiry, error) {
-	// Verify property exists
+func (s *InquiryService) Submit(ctx context.Context, userID uuid.UUID, req dtos.CreateInquiryRequest) (*dtos.InquiryDTO, error) {
 	propertyID, err := uuid.Parse(req.PropertyID)
 	if err != nil {
 		return nil, errors.NewValidationError("invalid property ID")
 	}
-
 	property, err := s.propertyRepo.FindByID(ctx, propertyID)
 	if err != nil {
 		return nil, errors.NewDatabaseError("failed to find property", err)
 	}
-	if property == nil {
+	if property == nil || property.Status == enums.PropertyStatusInactive {
 		return nil, errors.NewNotFoundError("property not found")
 	}
-
-	// Verify user exists
+	if property.BrokerID == userID {
+		return nil, errors.NewValidationError("you cannot inquire about your own property")
+	}
 	user, err := s.userRepo.FindByID(ctx, userID)
 	if err != nil {
 		return nil, errors.NewDatabaseError("failed to find user", err)
@@ -64,76 +64,93 @@ func (s *InquiryService) Submit(ctx context.Context, userID uuid.UUID, req dtos.
 
 	now := time.Now()
 	inquiry := &entities.Inquiry{
-		ID:        uuid.New(),
-		UserID:    userID,
+		ID:         uuid.New(),
+		UserID:     userID,
 		PropertyID: propertyID,
-		Message:   req.Message,
-		Status:    enums.InquiryStatusNew,
-		CreatedAt: now,
-		UpdatedAt: now,
+		Message:    strings.TrimSpace(req.Message),
+		Status:     enums.InquiryStatusNew,
+		CreatedAt:  now,
+		UpdatedAt:  now,
 	}
-
 	if err := s.inquiryRepo.Save(ctx, inquiry); err != nil {
 		return nil, errors.NewDatabaseError("failed to save inquiry", err)
 	}
+	writeAudit(ctx, s.auditLogRepo, &userID, "CREATE_INQUIRY", "inquiry", &inquiry.ID, nil,
+		map[string]interface{}{"property_id": propertyID.String()}, "", "")
 
-	// Log audit
-	s.logAudit(ctx, &userID, "CREATE_INQUIRY", "inquiry", &inquiry.ID, nil, map[string]interface{}{
-		"property_id": propertyID,
-		"message":     req.Message,
-	}, "", "")
-
-	// Notify broker via email (async)
 	go func() {
 		broker, err := s.userRepo.FindByID(context.Background(), property.BrokerID)
-		if err != nil {
-			log.Error().Err(err).Msg("Failed to find broker for inquiry notification")
+		if err != nil || broker == nil || broker.Email == nil {
 			return
 		}
-		if broker != nil && broker.Email != nil {
-			_ = s.emailService.SendVerificationEmail(broker.Email.Value(), "You have a new inquiry on property: "+property.Title)
+		body := "You have a new inquiry on your property \"" + property.Title + "\".\n\n" +
+			user.FullName + " wrote:\n" + inquiry.Message + "\n"
+		if err := s.emailService.SendEmail(broker.Email.Value(), "New inquiry on "+property.Title, body); err != nil {
+			log.Error().Err(err).Msg("Failed to email broker about inquiry")
 		}
 	}()
 
-	return inquiry, nil
+	return &dtos.InquiryDTO{
+		ID:            inquiry.ID.String(),
+		PropertyID:    propertyID.String(),
+		PropertyTitle: property.Title,
+		CustomerID:    userID.String(),
+		CustomerName:  user.FullName,
+		CustomerPhone: user.PhoneNumber.Value(),
+		Message:       inquiry.Message,
+		Status:        inquiry.Status.String(),
+		CreatedAt:     now.UTC().Format(time.RFC3339),
+		UpdatedAt:     now.UTC().Format(time.RFC3339),
+	}, nil
 }
 
-func (s *InquiryService) GetByUser(ctx context.Context, userID uuid.UUID, limit, offset int) ([]*entities.Inquiry, error) {
-	inquiries, err := s.inquiryRepo.FindByUserID(ctx, userID, limit, offset)
+func (s *InquiryService) GetByUser(ctx context.Context, userID uuid.UUID, page, pageSize int) (*dtos.PaginatedInquiriesDTO, error) {
+	items, err := s.inquiryRepo.FindDetailedByUserID(ctx, userID, pageSize, (page-1)*pageSize)
 	if err != nil {
 		return nil, errors.NewDatabaseError("failed to find inquiries", err)
 	}
-	return inquiries, nil
+	total, err := s.inquiryRepo.CountByUserID(ctx, userID)
+	if err != nil {
+		return nil, errors.NewDatabaseError("failed to count inquiries", err)
+	}
+	return &dtos.PaginatedInquiriesDTO{Items: items, Total: total, Page: page, PageSize: pageSize}, nil
 }
 
-func (s *InquiryService) GetByBroker(ctx context.Context, brokerID uuid.UUID, limit, offset int) ([]*entities.Inquiry, error) {
-	inquiries, err := s.inquiryRepo.FindByBrokerID(ctx, brokerID, limit, offset)
+func (s *InquiryService) GetByBroker(ctx context.Context, brokerID uuid.UUID, page, pageSize int) (*dtos.PaginatedInquiriesDTO, error) {
+	items, err := s.inquiryRepo.FindDetailedByBrokerID(ctx, brokerID, pageSize, (page-1)*pageSize)
 	if err != nil {
 		return nil, errors.NewDatabaseError("failed to find broker inquiries", err)
 	}
-	return inquiries, nil
+	total, err := s.inquiryRepo.CountByBrokerID(ctx, brokerID)
+	if err != nil {
+		return nil, errors.NewDatabaseError("failed to count broker inquiries", err)
+	}
+	return &dtos.PaginatedInquiriesDTO{Items: items, Total: total, Page: page, PageSize: pageSize}, nil
 }
 
-func (s *InquiryService) GetAll(ctx context.Context, limit, offset int) ([]*entities.Inquiry, error) {
-	inquiries, err := s.inquiryRepo.FindAll(ctx, limit, offset)
+func (s *InquiryService) GetByProperty(ctx context.Context, brokerID uuid.UUID, brokerRole string, propertyID uuid.UUID, page, pageSize int) (*dtos.PaginatedInquiriesDTO, error) {
+	property, err := s.propertyRepo.FindByID(ctx, propertyID)
+	if err != nil {
+		return nil, errors.NewDatabaseError("failed to find property", err)
+	}
+	if property == nil {
+		return nil, errors.NewNotFoundError("property not found")
+	}
+	if property.BrokerID != brokerID && brokerRole != enums.UserRoleSuperAdmin.String() {
+		return nil, errors.NewForbiddenError("you can only view inquiries for your own properties")
+	}
+	items, err := s.inquiryRepo.FindDetailedByPropertyID(ctx, propertyID, pageSize, (page-1)*pageSize)
 	if err != nil {
 		return nil, errors.NewDatabaseError("failed to find inquiries", err)
 	}
-	return inquiries, nil
-}
-
-func (s *InquiryService) GetByID(ctx context.Context, id uuid.UUID) (*entities.Inquiry, error) {
-	inquiry, err := s.inquiryRepo.FindByID(ctx, id)
+	total, err := s.inquiryRepo.CountByPropertyID(ctx, propertyID)
 	if err != nil {
-		return nil, errors.NewDatabaseError("failed to find inquiry", err)
+		return nil, errors.NewDatabaseError("failed to count inquiries", err)
 	}
-	if inquiry == nil {
-		return nil, errors.NewNotFoundError("inquiry not found")
-	}
-	return inquiry, nil
+	return &dtos.PaginatedInquiriesDTO{Items: items, Total: total, Page: page, PageSize: pageSize}, nil
 }
 
-func (s *InquiryService) UpdateStatus(ctx context.Context, id, brokerID uuid.UUID, status enums.InquiryStatus) error {
+func (s *InquiryService) UpdateStatus(ctx context.Context, id, brokerID uuid.UUID, brokerRole string, status enums.InquiryStatus) error {
 	inquiry, err := s.inquiryRepo.FindByID(ctx, id)
 	if err != nil {
 		return errors.NewDatabaseError("failed to find inquiry", err)
@@ -141,8 +158,6 @@ func (s *InquiryService) UpdateStatus(ctx context.Context, id, brokerID uuid.UUI
 	if inquiry == nil {
 		return errors.NewNotFoundError("inquiry not found")
 	}
-
-	// Verify broker owns the property
 	property, err := s.propertyRepo.FindByID(ctx, inquiry.PropertyID)
 	if err != nil {
 		return errors.NewDatabaseError("failed to find property", err)
@@ -150,78 +165,29 @@ func (s *InquiryService) UpdateStatus(ctx context.Context, id, brokerID uuid.UUI
 	if property == nil {
 		return errors.NewNotFoundError("property not found")
 	}
-	if property.BrokerID != brokerID {
+	if property.BrokerID != brokerID && brokerRole != enums.UserRoleSuperAdmin.String() {
 		return errors.NewForbiddenError("you can only update inquiries for your own properties")
 	}
 
 	oldStatus := inquiry.Status
-	inquiry.Status = status
-	inquiry.UpdatedAt = time.Now()
-
-	if err := s.inquiryRepo.Update(ctx, inquiry); err != nil {
+	if err := s.inquiryRepo.UpdateStatus(ctx, id, status); err != nil {
 		return errors.NewDatabaseError("failed to update inquiry", err)
 	}
+	writeAudit(ctx, s.auditLogRepo, &brokerID, "UPDATE_INQUIRY_STATUS", "inquiry", &id,
+		map[string]interface{}{"status": oldStatus.String()},
+		map[string]interface{}{"status": status.String()}, "", "")
 
-	// Log audit
-	s.logAudit(ctx, &brokerID, "UPDATE_INQUIRY_STATUS", "inquiry", &id, map[string]interface{}{
-		"status": oldStatus.String(),
-	}, map[string]interface{}{
-		"status": status.String(),
-	}, "", "")
-
-	// Notify user if status changed to CONTACTED or COMPLETED
-	if status == enums.InquiryStatusContacted || status == enums.InquiryStatusCompleted {
-		go func() {
-			user, err := s.userRepo.FindByID(context.Background(), inquiry.UserID)
-			if err != nil {
-				log.Error().Err(err).Msg("Failed to find user for inquiry notification")
-				return
-			}
-			if user != nil && user.Email != nil {
-				_ = s.emailService.SendVerificationEmail(user.Email.Value(), "Your inquiry status has been updated to: "+status.String())
-			}
-		}()
-	}
-
+	go func() {
+		user, err := s.userRepo.FindByID(context.Background(), inquiry.UserID)
+		if err != nil || user == nil || user.Email == nil {
+			return
+		}
+		body := "Your inquiry about \"" + property.Title + "\" is now: " + status.String() + "\n"
+		if err := s.emailService.SendEmail(user.Email.Value(), "Inquiry update: "+property.Title, body); err != nil {
+			log.Error().Err(err).Msg("Failed to email customer about inquiry update")
+		}
+	}()
 	return nil
 }
 
-func (s *InquiryService) Delete(ctx context.Context, id uuid.UUID) error {
-	inquiry, err := s.inquiryRepo.FindByID(ctx, id)
-	if err != nil {
-		return errors.NewDatabaseError("failed to find inquiry", err)
-	}
-	if inquiry == nil {
-		return errors.NewNotFoundError("inquiry not found")
-	}
-
-	if err := s.inquiryRepo.UpdateStatus(ctx, id, enums.InquiryStatusCancelled); err != nil {
-		return errors.NewDatabaseError("failed to cancel inquiry", err)
-	}
-
-	// Log audit (userID would need to be passed - for now using inquiry.UserID)
-	s.logAudit(ctx, &inquiry.UserID, "DELETE_INQUIRY", "inquiry", &id, map[string]interface{}{
-		"property_id": inquiry.PropertyID,
-	}, nil, "", "")
-
-	return nil
-}
-
-func (s *InquiryService) logAudit(ctx context.Context, userID *uuid.UUID, action, entityType string, entityID *uuid.UUID, oldValues, newValues interface{}, ipAddress, userAgent string) {
-	auditLog := &entities.AuditLog{
-		ID:        uuid.New(),
-		UserID:    userID,
-		Action:    action,
-		EntityType: entityType,
-		EntityID:  entityID,
-		OldValues: "{}",
-		NewValues: "{}",
-		IPAddress: ipAddress,
-		UserAgent: userAgent,
-		CreatedAt: time.Now(),
-	}
-
-	if err := s.auditLogRepo.Save(ctx, auditLog); err != nil {
-		log.Error().Err(err).Msg("Failed to save audit log")
-	}
-}
+var _ ports.InquiryService = (*InquiryService)(nil)

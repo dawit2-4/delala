@@ -8,7 +8,6 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
-	"github.com/rs/zerolog/log"
 
 	"delala-backend/internal/application/dtos"
 	"delala-backend/internal/application/ports"
@@ -25,75 +24,85 @@ func NewPropertyRepository(pool *pgxpool.Pool) *PropertyRepository {
 	return &PropertyRepository{pool: pool}
 }
 
+// propertyColumns is the canonical SELECT list (table alias "p" required).
+// Nullable text/int columns are coalesced so scans never fail on NULL, and
+// the real view count is included.
+const propertyColumns = `
+	p.id, p.broker_id, p.title, COALESCE(p.description, ''), p.property_type,
+	p.price_etb, p.currency, COALESCE(p.location, ''), COALESCE(p.neighborhood, ''),
+	p.city, COALESCE(p.area_sqm, 0), p.bedrooms, p.bathrooms, p.parking_spaces,
+	p.status, p.is_featured, p.created_at, p.updated_at,
+	(SELECT COUNT(*) FROM property_views pv WHERE pv.property_id = p.id) AS views`
+
 func (r *PropertyRepository) FindByID(ctx context.Context, id uuid.UUID) (*entities.Property, error) {
-	query := `
-		SELECT id, broker_id, title, description, property_type, price_etb, currency,
-			location, neighborhood, city, area_sqm, bedrooms, bathrooms, parking_spaces,
-			status, is_featured, created_at, updated_at
-		FROM properties WHERE id = $1
-	`
-	row := r.pool.QueryRow(ctx, query, id)
-	return r.scanProperty(row)
+	query := `SELECT ` + propertyColumns + ` FROM properties p WHERE p.id = $1`
+	return scanProperty(r.pool.QueryRow(ctx, query, id))
+}
+
+func (r *PropertyRepository) FindByIDs(ctx context.Context, ids []uuid.UUID) ([]*entities.Property, error) {
+	if len(ids) == 0 {
+		return []*entities.Property{}, nil
+	}
+	query := `SELECT ` + propertyColumns + ` FROM properties p WHERE p.id = ANY($1)`
+	rows, err := r.pool.Query(ctx, query, ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	return scanProperties(rows)
 }
 
 func (r *PropertyRepository) FindAll(ctx context.Context, filters dtos.PropertyFilters, limit, offset int) ([]*entities.Property, error) {
-	query, args := r.buildFilterQuery(filters, limit, offset)
+	where, args := buildPropertyConditions(filters, nil)
+	args = append(args, limit, offset)
+	query := fmt.Sprintf(`SELECT %s FROM properties p %s ORDER BY %s LIMIT $%d OFFSET $%d`,
+		propertyColumns, where, propertyOrderBy(filters.Sort), len(args)-1, len(args))
 	rows, err := r.pool.Query(ctx, query, args...)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-
-	return r.scanProperties(rows)
+	return scanProperties(rows)
 }
 
 func (r *PropertyRepository) Count(ctx context.Context, filters dtos.PropertyFilters) (int64, error) {
-	query, args := r.buildCountQuery(filters)
+	where, args := buildPropertyConditions(filters, nil)
 	var count int64
-	err := r.pool.QueryRow(ctx, query, args...).Scan(&count)
+	err := r.pool.QueryRow(ctx, `SELECT COUNT(*) FROM properties p `+where, args...).Scan(&count)
 	return count, err
 }
 
 func (r *PropertyRepository) FindByBrokerID(ctx context.Context, brokerID uuid.UUID, filters dtos.PropertyFilters, limit, offset int) ([]*entities.Property, error) {
-	query, args := r.buildFilterQuery(filters, limit, offset)
-	// Add broker_id filter
-	query = strings.Replace(query, "WHERE", "WHERE broker_id = $1 AND", 1)
-	args = append([]interface{}{brokerID}, args...)
-
+	where, args := buildPropertyConditions(filters, &brokerID)
+	args = append(args, limit, offset)
+	query := fmt.Sprintf(`SELECT %s FROM properties p %s ORDER BY %s LIMIT $%d OFFSET $%d`,
+		propertyColumns, where, propertyOrderBy(filters.Sort), len(args)-1, len(args))
 	rows, err := r.pool.Query(ctx, query, args...)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-
-	return r.scanProperties(rows)
+	return scanProperties(rows)
 }
 
 func (r *PropertyRepository) CountByBrokerID(ctx context.Context, brokerID uuid.UUID, filters dtos.PropertyFilters) (int64, error) {
-	query, args := r.buildCountQuery(filters)
-	query = strings.Replace(query, "WHERE", "WHERE broker_id = $1 AND", 1)
-	args = append([]interface{}{brokerID}, args...)
-
+	where, args := buildPropertyConditions(filters, &brokerID)
 	var count int64
-	err := r.pool.QueryRow(ctx, query, args...).Scan(&count)
+	err := r.pool.QueryRow(ctx, `SELECT COUNT(*) FROM properties p `+where, args...).Scan(&count)
 	return count, err
 }
 
 func (r *PropertyRepository) FindFeatured(ctx context.Context, limit int) ([]*entities.Property, error) {
-	query := `
-		SELECT id, broker_id, title, description, property_type, price_etb, currency,
-			location, neighborhood, city, area_sqm, bedrooms, bathrooms, parking_spaces,
-			status, is_featured, created_at, updated_at
-		FROM properties WHERE is_featured = true AND status = 'AVAILABLE'
-		ORDER BY created_at DESC LIMIT $1
-	`
+	query := `SELECT ` + propertyColumns + `
+		FROM properties p
+		WHERE p.is_featured = true AND p.status = 'AVAILABLE'
+		ORDER BY p.created_at DESC LIMIT $1`
 	rows, err := r.pool.Query(ctx, query, limit)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-
-	return r.scanProperties(rows)
+	return scanProperties(rows)
 }
 
 func (r *PropertyRepository) Save(ctx context.Context, property *entities.Property) error {
@@ -101,8 +110,7 @@ func (r *PropertyRepository) Save(ctx context.Context, property *entities.Proper
 		INSERT INTO properties (id, broker_id, title, description, property_type, price_etb, currency,
 			location, neighborhood, city, area_sqm, bedrooms, bathrooms, parking_spaces,
 			status, is_featured, created_at, updated_at)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18)
-	`
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18)`
 	_, err := r.pool.Exec(ctx, query,
 		property.ID, property.BrokerID, property.Title, property.Description,
 		property.PropertyType.String(), property.PriceEtb.Cents(), property.Currency,
@@ -111,234 +119,230 @@ func (r *PropertyRepository) Save(ctx context.Context, property *entities.Proper
 		property.Status.String(), property.IsFeatured, property.CreatedAt, property.UpdatedAt,
 	)
 	if err != nil {
-		log.Error().Err(err).Msg("Failed to save property")
 		return fmt.Errorf("failed to save property: %w", err)
 	}
 	return nil
 }
 
 func (r *PropertyRepository) Update(ctx context.Context, property *entities.Property) error {
+	// broker_id is deliberately not updatable (ownership never transfers here).
 	query := `
-		UPDATE properties SET broker_id = $2, title = $3, description = $4,
-			property_type = $5, price_etb = $6, currency = $7, location = $8,
-			neighborhood = $9, city = $10, area_sqm = $11, bedrooms = $12,
-			bathrooms = $13, parking_spaces = $14, status = $15, is_featured = $16,
-			updated_at = $17
-		WHERE id = $1
-	`
+		UPDATE properties SET title = $2, description = $3,
+			property_type = $4, price_etb = $5, currency = $6, location = $7,
+			neighborhood = $8, city = $9, area_sqm = $10, bedrooms = $11,
+			bathrooms = $12, parking_spaces = $13, status = $14, is_featured = $15,
+			updated_at = $16
+		WHERE id = $1`
 	_, err := r.pool.Exec(ctx, query,
-		property.ID, property.BrokerID, property.Title, property.Description,
+		property.ID, property.Title, property.Description,
 		property.PropertyType.String(), property.PriceEtb.Cents(), property.Currency,
 		property.Location, property.Neighborhood, property.City,
 		property.AreaSqm, property.Bedrooms, property.Bathrooms, property.ParkingSpaces,
 		property.Status.String(), property.IsFeatured, property.UpdatedAt,
 	)
 	if err != nil {
-		log.Error().Err(err).Msg("Failed to update property")
 		return fmt.Errorf("failed to update property: %w", err)
 	}
 	return nil
 }
 
 func (r *PropertyRepository) DeleteByID(ctx context.Context, id uuid.UUID) error {
-	query := `DELETE FROM properties WHERE id = $1`
-	_, err := r.pool.Exec(ctx, query, id)
+	_, err := r.pool.Exec(ctx, `DELETE FROM properties WHERE id = $1`, id)
 	return err
 }
 
-func (r *PropertyRepository) IncrementViews(ctx context.Context, id uuid.UUID) error {
-	// Views are tracked in property_views table, not on properties table
-	// This is a no-op in this implementation
-	return nil
+func (r *PropertyRepository) HasTransactions(ctx context.Context, propertyID uuid.UUID) (bool, error) {
+	var exists bool
+	err := r.pool.QueryRow(ctx,
+		`SELECT EXISTS(SELECT 1 FROM transactions WHERE property_id = $1)`, propertyID).Scan(&exists)
+	return exists, err
 }
 
-func (r *PropertyRepository) FindSimilar(ctx context.Context, propertyID, brokerID uuid.UUID, limit int) ([]*entities.Property, error) {
-	// First get the property to find similar ones
-	property, err := r.FindByID(ctx, propertyID)
-	if err != nil || property == nil {
+func (r *PropertyRepository) FindSimilar(ctx context.Context, property *entities.Property, limit int) ([]*entities.Property, error) {
+	query := `SELECT ` + propertyColumns + `
+		FROM properties p
+		WHERE p.id != $1 AND p.status = 'AVAILABLE'
+		ORDER BY (p.property_type = $2) DESC, (p.neighborhood = $3) DESC,
+			ABS(p.price_etb - $4) ASC, p.created_at DESC
+		LIMIT $5`
+	rows, err := r.pool.Query(ctx, query, property.ID, property.PropertyType.String(),
+		property.Neighborhood, property.PriceEtb.Cents(), limit)
+	if err != nil {
 		return nil, err
 	}
+	defer rows.Close()
+	return scanProperties(rows)
+}
 
+func (r *PropertyRepository) GetPopularityByLocation(ctx context.Context) ([]dtos.PairStringInt64, error) {
 	query := `
-		SELECT id, broker_id, title, description, property_type, price_etb, currency,
-			location, neighborhood, city, area_sqm, bedrooms, bathrooms, parking_spaces,
-			status, is_featured, created_at, updated_at
+		SELECT COALESCE(NULLIF(neighborhood, ''), city) AS place, COUNT(*) AS count
 		FROM properties
-		WHERE id != $1 AND broker_id = $2 AND property_type = $3 AND status = 'AVAILABLE'
-		ORDER BY ABS(price_etb - $4) ASC, created_at DESC
-		LIMIT $5
-	`
-	rows, err := r.pool.Query(ctx, query, propertyID, brokerID, property.PropertyType.String(), property.PriceEtb.Cents(), limit)
+		WHERE status = 'AVAILABLE'
+		GROUP BY place
+		ORDER BY count DESC
+		LIMIT 20`
+	rows, err := r.pool.Query(ctx, query)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 
-	return r.scanProperties(rows)
+	results := []dtos.PairStringInt64{}
+	for rows.Next() {
+		var place string
+		var count int64
+		if err := rows.Scan(&place, &count); err != nil {
+			return nil, err
+		}
+		results = append(results, dtos.PairStringInt64{Key: place, Value: count})
+	}
+	return results, rows.Err()
 }
 
-func (r *PropertyRepository) buildFilterQuery(filters dtos.PropertyFilters, limit, offset int) (string, []interface{}) {
-	var conditions []string
-	var args []interface{}
-	argIndex := 1
-
-	baseQuery := `
-		SELECT id, broker_id, title, description, property_type, price_etb, currency,
-			location, neighborhood, city, area_sqm, bedrooms, bathrooms, parking_spaces,
-			status, is_featured, created_at, updated_at
-		FROM properties
-	`
-
-	if filters.Q != nil && *filters.Q != "" {
-		conditions = append(conditions, fmt.Sprintf("(title ILIKE $%d OR description ILIKE $%d OR location ILIKE $%d)", argIndex, argIndex, argIndex))
-		args = append(args, "%"+*filters.Q+"%")
-		argIndex++
+func (r *PropertyRepository) FindFeatures(ctx context.Context, propertyID uuid.UUID) ([]string, error) {
+	byProperty, err := r.FindFeaturesForProperties(ctx, []uuid.UUID{propertyID})
+	if err != nil {
+		return nil, err
 	}
-
-	if filters.PropertyType != nil && *filters.PropertyType != "" {
-		conditions = append(conditions, fmt.Sprintf("property_type = $%d", argIndex))
-		args = append(args, *filters.PropertyType)
-		argIndex++
+	if features, ok := byProperty[propertyID]; ok {
+		return features, nil
 	}
+	return []string{}, nil
+}
 
-	if filters.MinPrice != nil {
-		conditions = append(conditions, fmt.Sprintf("price_etb >= $%d", argIndex))
-		args = append(args, *filters.MinPrice)
-		argIndex++
+func (r *PropertyRepository) FindFeaturesForProperties(ctx context.Context, propertyIDs []uuid.UUID) (map[uuid.UUID][]string, error) {
+	result := make(map[uuid.UUID][]string, len(propertyIDs))
+	if len(propertyIDs) == 0 {
+		return result, nil
 	}
-
-	if filters.MaxPrice != nil {
-		conditions = append(conditions, fmt.Sprintf("price_etb <= $%d", argIndex))
-		args = append(args, *filters.MaxPrice)
-		argIndex++
+	rows, err := r.pool.Query(ctx,
+		`SELECT property_id, feature FROM property_features
+		 WHERE property_id = ANY($1) ORDER BY property_id, feature`, propertyIDs)
+	if err != nil {
+		return nil, err
 	}
-
-	if filters.Bedrooms != nil {
-		conditions = append(conditions, fmt.Sprintf("bedrooms >= $%d", argIndex))
-		args = append(args, *filters.Bedrooms)
-		argIndex++
+	defer rows.Close()
+	for rows.Next() {
+		var propertyID uuid.UUID
+		var feature string
+		if err := rows.Scan(&propertyID, &feature); err != nil {
+			return nil, err
+		}
+		result[propertyID] = append(result[propertyID], feature)
 	}
+	return result, rows.Err()
+}
 
-	if filters.Bathrooms != nil {
-		conditions = append(conditions, fmt.Sprintf("bathrooms >= $%d", argIndex))
-		args = append(args, *filters.Bathrooms)
-		argIndex++
+func (r *PropertyRepository) ReplaceFeatures(ctx context.Context, propertyID uuid.UUID, features []string) error {
+	tx, err := r.pool.Begin(ctx)
+	if err != nil {
+		return err
 	}
-
-	if filters.Neighborhood != nil && *filters.Neighborhood != "" {
-		conditions = append(conditions, fmt.Sprintf("neighborhood ILIKE $%d", argIndex))
-		args = append(args, "%"+*filters.Neighborhood+"%")
-		argIndex++
+	defer tx.Rollback(ctx)
+	if _, err := tx.Exec(ctx, `DELETE FROM property_features WHERE property_id = $1`, propertyID); err != nil {
+		return err
 	}
-
-	if filters.Status != nil && *filters.Status != "" {
-		conditions = append(conditions, fmt.Sprintf("status = $%d", argIndex))
-		args = append(args, *filters.Status)
-		argIndex++
-	} else {
-		// Default to available properties only for public listings
-		conditions = append(conditions, "status = 'AVAILABLE'")
-	}
-
-	if filters.Featured != nil && *filters.Featured {
-		conditions = append(conditions, "is_featured = true")
-	}
-
-	whereClause := ""
-	if len(conditions) > 0 {
-		whereClause = "WHERE " + strings.Join(conditions, " AND ")
-	}
-
-	// Sort
-	orderBy := "created_at DESC"
-	if filters.Sort != nil {
-		switch *filters.Sort {
-		case "price_asc":
-			orderBy = "price_etb ASC"
-		case "price_desc":
-			orderBy = "price_etb DESC"
-		case "newest":
-			orderBy = "created_at DESC"
+	for _, feature := range features {
+		if _, err := tx.Exec(ctx,
+			`INSERT INTO property_features (id, property_id, feature) VALUES ($1, $2, $3)
+			 ON CONFLICT (property_id, feature) DO NOTHING`,
+			uuid.New(), propertyID, feature); err != nil {
+			return err
 		}
 	}
-
-	query := fmt.Sprintf("%s %s ORDER BY %s LIMIT $%d OFFSET $%d", baseQuery, whereClause, orderBy, argIndex, argIndex+1)
-	args = append(args, limit, offset)
-
-	return query, args
+	return tx.Commit(ctx)
 }
 
-func (r *PropertyRepository) buildCountQuery(filters dtos.PropertyFilters) (string, []interface{}) {
+// buildPropertyConditions builds a parameterized WHERE clause. Price filters
+// arrive in whole ETB and are converted to the cents stored in price_etb.
+// Status semantics: nil -> AVAILABLE only; "ALL" -> unrestricted (internal
+// callers only); otherwise the exact status.
+func buildPropertyConditions(filters dtos.PropertyFilters, brokerID *uuid.UUID) (string, []interface{}) {
 	var conditions []string
 	var args []interface{}
-	argIndex := 1
-
-	baseQuery := `SELECT COUNT(*) FROM properties`
-
-	if filters.Q != nil && *filters.Q != "" {
-		conditions = append(conditions, fmt.Sprintf("(title ILIKE $%d OR description ILIKE $%d OR location ILIKE $%d)", argIndex, argIndex, argIndex))
-		args = append(args, "%"+*filters.Q+"%")
-		argIndex++
+	add := func(condition string, value interface{}) {
+		args = append(args, value)
+		conditions = append(conditions, fmt.Sprintf(condition, len(args)))
 	}
 
+	if brokerID != nil {
+		add("p.broker_id = $%d", *brokerID)
+	}
+	if filters.Q != nil && strings.TrimSpace(*filters.Q) != "" {
+		pattern := "%" + escapeLike(strings.TrimSpace(*filters.Q)) + "%"
+		args = append(args, pattern)
+		n := len(args)
+		conditions = append(conditions, fmt.Sprintf(
+			`(p.title ILIKE $%d ESCAPE '\' OR p.description ILIKE $%d ESCAPE '\' OR
+			  p.location ILIKE $%d ESCAPE '\' OR p.neighborhood ILIKE $%d ESCAPE '\' OR
+			  p.city ILIKE $%d ESCAPE '\')`, n, n, n, n, n))
+	}
 	if filters.PropertyType != nil && *filters.PropertyType != "" {
-		conditions = append(conditions, fmt.Sprintf("property_type = $%d", argIndex))
-		args = append(args, *filters.PropertyType)
-		argIndex++
+		add("p.property_type = $%d", *filters.PropertyType)
 	}
-
 	if filters.MinPrice != nil {
-		conditions = append(conditions, fmt.Sprintf("price_etb >= $%d", argIndex))
-		args = append(args, *filters.MinPrice)
-		argIndex++
+		add("p.price_etb >= $%d", *filters.MinPrice*100)
 	}
-
 	if filters.MaxPrice != nil {
-		conditions = append(conditions, fmt.Sprintf("price_etb <= $%d", argIndex))
-		args = append(args, *filters.MaxPrice)
-		argIndex++
+		add("p.price_etb <= $%d", *filters.MaxPrice*100)
 	}
-
 	if filters.Bedrooms != nil {
-		conditions = append(conditions, fmt.Sprintf("bedrooms >= $%d", argIndex))
-		args = append(args, *filters.Bedrooms)
-		argIndex++
+		add("p.bedrooms >= $%d", *filters.Bedrooms)
 	}
-
 	if filters.Bathrooms != nil {
-		conditions = append(conditions, fmt.Sprintf("bathrooms >= $%d", argIndex))
-		args = append(args, *filters.Bathrooms)
-		argIndex++
+		add("p.bathrooms >= $%d", *filters.Bathrooms)
 	}
-
-	if filters.Neighborhood != nil && *filters.Neighborhood != "" {
-		conditions = append(conditions, fmt.Sprintf("neighborhood ILIKE $%d", argIndex))
-		args = append(args, "%"+*filters.Neighborhood+"%")
-		argIndex++
+	if filters.Neighborhood != nil && strings.TrimSpace(*filters.Neighborhood) != "" {
+		add(`p.neighborhood ILIKE $%d ESCAPE '\'`, "%"+escapeLike(strings.TrimSpace(*filters.Neighborhood))+"%")
 	}
-
-	if filters.Status != nil && *filters.Status != "" {
-		conditions = append(conditions, fmt.Sprintf("status = $%d", argIndex))
-		args = append(args, *filters.Status)
-		argIndex++
-	} else {
-		conditions = append(conditions, "status = 'AVAILABLE'")
+	if filters.City != nil && strings.TrimSpace(*filters.City) != "" {
+		add(`p.city ILIKE $%d ESCAPE '\'`, "%"+escapeLike(strings.TrimSpace(*filters.City))+"%")
 	}
-
+	switch {
+	case filters.Status == nil || *filters.Status == "":
+		conditions = append(conditions, "p.status = 'AVAILABLE'")
+	case *filters.Status == "ALL":
+		// No status restriction (owner/admin/internal use only).
+	default:
+		add("p.status = $%d", *filters.Status)
+	}
 	if filters.Featured != nil && *filters.Featured {
-		conditions = append(conditions, "is_featured = true")
+		conditions = append(conditions, "p.is_featured = true")
 	}
 
-	whereClause := ""
-	if len(conditions) > 0 {
-		whereClause = "WHERE " + strings.Join(conditions, " AND ")
+	if len(conditions) == 0 {
+		return "", args
 	}
-
-	query := fmt.Sprintf("%s %s", baseQuery, whereClause)
-	return query, args
+	return "WHERE " + strings.Join(conditions, " AND "), args
 }
 
-func (r *PropertyRepository) scanProperty(row pgx.Row) (*entities.Property, error) {
+// propertyOrderBy maps the public sort parameter through an allowlist; user
+// input never reaches SQL directly.
+func propertyOrderBy(sort *string) string {
+	if sort != nil {
+		switch *sort {
+		case "price_asc":
+			return "p.price_etb ASC, p.created_at DESC"
+		case "price_desc":
+			return "p.price_etb DESC, p.created_at DESC"
+		case "oldest":
+			return "p.created_at ASC"
+		case "area_asc":
+			return "p.area_sqm ASC NULLS LAST, p.created_at DESC"
+		case "area_desc":
+			return "p.area_sqm DESC NULLS LAST, p.created_at DESC"
+		}
+	}
+	return "p.created_at DESC"
+}
+
+func escapeLike(s string) string {
+	replacer := strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`)
+	return replacer.Replace(s)
+}
+
+func scanProperty(row pgx.Row) (*entities.Property, error) {
 	var property entities.Property
 	var propertyTypeStr, statusStr string
 	var priceCents int64
@@ -349,6 +353,7 @@ func (r *PropertyRepository) scanProperty(row pgx.Row) (*entities.Property, erro
 		&property.Location, &property.Neighborhood, &property.City,
 		&property.AreaSqm, &property.Bedrooms, &property.Bathrooms, &property.ParkingSpaces,
 		&statusStr, &property.IsFeatured, &property.CreatedAt, &property.UpdatedAt,
+		&property.Views,
 	)
 	if err != nil {
 		if err == pgx.ErrNoRows {
@@ -368,16 +373,14 @@ func (r *PropertyRepository) scanProperty(row pgx.Row) (*entities.Property, erro
 		return nil, fmt.Errorf("invalid property status in database: %w", err)
 	}
 	property.Status = status
-
 	property.PriceEtb = valueobjects.NewMoney(priceCents)
-
 	return &property, nil
 }
 
-func (r *PropertyRepository) scanProperties(rows pgx.Rows) ([]*entities.Property, error) {
-	var properties []*entities.Property
+func scanProperties(rows pgx.Rows) ([]*entities.Property, error) {
+	properties := []*entities.Property{}
 	for rows.Next() {
-		property, err := r.scanProperty(rows)
+		property, err := scanProperty(rows)
 		if err != nil {
 			return nil, err
 		}
@@ -388,32 +391,4 @@ func (r *PropertyRepository) scanProperties(rows pgx.Rows) ([]*entities.Property
 	return properties, rows.Err()
 }
 
-func (r *PropertyRepository) GetPopularityByLocation(ctx context.Context) ([]dtos.PairStringInt64, error) {
-	query := `
-		SELECT neighborhood, COUNT(*) as count
-		FROM properties
-		WHERE status = 'AVAILABLE'
-		GROUP BY neighborhood
-		ORDER BY count DESC
-		LIMIT 20
-	`
-	rows, err := r.pool.Query(ctx, query)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-
-	var results []dtos.PairStringInt64
-	for rows.Next() {
-		var neighborhood string
-		var count int64
-		if err := rows.Scan(&neighborhood, &count); err != nil {
-			return nil, err
-		}
-		results = append(results, dtos.PairStringInt64{Key: neighborhood, Value: count})
-	}
-	return results, rows.Err()
-}
-
-// Ensure PropertyRepository implements the interface
 var _ ports.PropertyRepository = (*PropertyRepository)(nil)
