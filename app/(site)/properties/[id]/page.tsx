@@ -1,9 +1,11 @@
 'use client';
 
+import 'leaflet/dist/leaflet.css';
+
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
-import { Phone, MessageCircle, Lock, Send, Heart, LogIn } from 'lucide-react';
+import { Phone, MessageCircle, Lock, Send, Heart, LogIn, MapPin, ExternalLink } from 'lucide-react';
 import { propertiesApi, contactApi, inquiriesApi, trackPropertyView } from '@/lib/api';
 import type { Property, BrokerContact } from '@/types';
 import { PropertyGallery, PropertySummaryRow, PropertyMeta } from '@/components/property/property-gallery';
@@ -16,6 +18,8 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { Separator } from '@/components/ui/separator';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { toast } from 'sonner';
+import { PropertyMiniMap } from '@/components/map/property-map';
+import { MortgageCalculator } from '@/components/calculator/mortgage-calculator';
 
 export default function PropertyDetailPage() {
   const params = useParams<{ id: string }>();
@@ -126,6 +130,28 @@ export default function PropertyDetailPage() {
             <p className="text-sm leading-relaxed text-muted-foreground sm:text-base">{property.description}</p>
           </div>
 
+          {typeof property.latitude === 'number' && typeof property.longitude === 'number' && (
+            <div>
+              <div className="mb-3 flex items-center justify-between gap-3">
+                <h2 className="flex items-center gap-2 text-lg font-semibold">
+                  <MapPin className="h-5 w-5 text-primary" /> Location
+                </h2>
+                <a
+                  href={`https://www.google.com/maps/search/?api=1&query=${property.latitude},${property.longitude}`}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex items-center gap-1 text-sm font-medium text-primary hover:underline"
+                >
+                  Open in Google Maps <ExternalLink className="h-3.5 w-3.5" />
+                </a>
+              </div>
+              <PropertyMiniMap property={property} />
+              <p className="mt-2 text-sm text-muted-foreground">
+                {property.neighborhood}, {property.city}
+              </p>
+            </div>
+          )}
+
           {property.features.length > 0 && (
             <div>
               <h2 className="mb-3 text-lg font-semibold">Features &amp; Amenities</h2>
@@ -188,6 +214,10 @@ export default function PropertyDetailPage() {
             )}
           </div>
         </aside>
+      </div>
+
+      <div className="mt-12">
+        <MortgageCalculator initialPriceEtb={property.priceEtb} />
       </div>
 
       {similar.length > 0 && (

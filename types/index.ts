@@ -33,6 +33,9 @@ export interface Property {
   brokerId?: string;
   location?: string;
   parkingSpaces?: number;
+  latitude?: number | null;
+  longitude?: number | null;
+  clearCoordinates?: boolean;
   title: string;
   description: string;
   priceEtb: number;

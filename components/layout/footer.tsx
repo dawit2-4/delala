@@ -6,6 +6,7 @@ const links = [
   { href: '/properties', label: 'Browse Properties' },
   { href: '/insights', label: 'Market Insights' },
   { href: '/game', label: 'Guess the Price' },
+  { href: '/calculator', label: 'Mortgage Calculator' },
   { href: '/about', label: 'About' },
 ];
 

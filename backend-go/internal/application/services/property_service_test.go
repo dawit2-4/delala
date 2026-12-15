@@ -387,3 +387,56 @@ func TestPropertyService_GetFeatured(t *testing.T) {
 	require.Len(t, result, 1)
 	assert.Equal(t, "Featured Property", result[0].Property.Title)
 }
+
+// TestValidateCoordinates covers both-or-neither and range validation.
+func TestValidateCoordinates(t *testing.T) {
+	lat, lng := 9.03, 38.74
+	badLat, badLng := 91.0, -181.0
+	assert.NoError(t, validateCoordinates(nil, nil))
+	assert.NoError(t, validateCoordinates(&lat, &lng))
+	assert.Error(t, validateCoordinates(&lat, nil))
+	assert.Error(t, validateCoordinates(nil, &lng))
+	assert.Error(t, validateCoordinates(&badLat, &lng))
+	assert.Error(t, validateCoordinates(&lat, &badLng))
+}
+
+// TestPropertyService_CoordinatesRoundTrip creates a property with a map
+// location, rejects a half-specified one, then clears it via update.
+func TestPropertyService_CoordinatesRoundTrip(t *testing.T) {
+	propertyRepo := NewMockPropertyRepository()
+	userRepo := NewMockUserRepository()
+	brokerID := uuid.New()
+	require.NoError(t, userRepo.Save(context.Background(), &entities.User{
+		ID: brokerID, FullName: "Test Broker",
+		PhoneNumber:  valueobjects.MustNewPhoneNumber("+251911223344"),
+		PasswordHash: "hash", Role: enums.UserRoleDelala, IsActive: true,
+		CreatedAt: time.Now(), UpdatedAt: time.Now(),
+	}))
+	svc := NewPropertyService(propertyRepo, NewMockPropertyMediaRepository(),
+		NewMockPropertyViewRepository(), userRepo, NewMockMediaStorage(), NewMockAuditLogRepository())
+	ctx := context.Background()
+	lat, lng := 8.9806, 38.7578 // Bole, Addis Ababa
+	req := dtos.CreatePropertyRequest{
+		Title: "Villa with a pin", Description: "A villa with map coordinates set",
+		PropertyType: "VILLA", PriceEtb: 20000000, Currency: "ETB",
+		Location: "Bole", Neighborhood: "Bole", City: "Addis Ababa",
+		AreaSqm: 300, Bedrooms: 4, Bathrooms: 3, Status: "AVAILABLE",
+		Latitude: &lat, Longitude: &lng,
+	}
+	created, err := svc.Create(ctx, brokerID, req)
+	require.NoError(t, err)
+	require.NotNil(t, created.Property.Latitude)
+	assert.InDelta(t, lat, *created.Property.Latitude, 1e-9)
+	assert.InDelta(t, lng, *created.Property.Longitude, 1e-9)
+
+	half := req
+	half.Longitude = nil
+	_, err = svc.Create(ctx, brokerID, half)
+	assert.Error(t, err)
+
+	updated, err := svc.Update(ctx, created.Property.ID, brokerID,
+		dtos.UpdatePropertyRequest{ClearCoordinates: true})
+	require.NoError(t, err)
+	assert.Nil(t, updated.Property.Latitude)
+	assert.Nil(t, updated.Property.Longitude)
+}

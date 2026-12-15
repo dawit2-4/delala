@@ -155,6 +155,25 @@ func (s *PropertyService) findOwned(ctx context.Context, id, brokerID uuid.UUID)
 	return property, nil
 }
 
+// validateCoordinates enforces both-or-neither map coordinates within
+// valid WGS84 ranges. NaN/Inf are rejected by the range comparisons being
+// false for NaN, so check explicitly via the negated form.
+func validateCoordinates(latitude, longitude *float64) error {
+	if (latitude == nil) != (longitude == nil) {
+		return errors.NewValidationError("latitude and longitude must be provided together")
+	}
+	if latitude == nil {
+		return nil
+	}
+	if !(*latitude >= -90 && *latitude <= 90) {
+		return errors.NewValidationError("latitude must be between -90 and 90")
+	}
+	if !(*longitude >= -180 && *longitude <= 180) {
+		return errors.NewValidationError("longitude must be between -180 and 180")
+	}
+	return nil
+}
+
 func validateFeatures(features []string) ([]string, error) {
 	if len(features) > 30 {
 		return nil, errors.NewValidationError("at most 30 features are allowed")
@@ -212,6 +231,9 @@ func (s *PropertyService) Create(ctx context.Context, brokerID uuid.UUID, req dt
 	if err != nil {
 		return nil, err
 	}
+	if err := validateCoordinates(req.Latitude, req.Longitude); err != nil {
+		return nil, err
+	}
 
 	now := time.Now()
 	property := &entities.Property{
@@ -229,6 +251,8 @@ func (s *PropertyService) Create(ctx context.Context, brokerID uuid.UUID, req dt
 		Bedrooms:      req.Bedrooms,
 		Bathrooms:     req.Bathrooms,
 		ParkingSpaces: req.ParkingSpaces,
+		Latitude:      req.Latitude,
+		Longitude:     req.Longitude,
 		Status:        status,
 		IsFeatured:    false, // only an admin can feature a property
 		CreatedAt:     now,
@@ -303,6 +327,16 @@ func (s *PropertyService) Update(ctx context.Context, id, brokerID uuid.UUID, re
 	}
 	if req.ParkingSpaces != nil {
 		property.ParkingSpaces = *req.ParkingSpaces
+	}
+	if req.ClearCoordinates {
+		property.Latitude = nil
+		property.Longitude = nil
+	} else if req.Latitude != nil || req.Longitude != nil {
+		if err := validateCoordinates(req.Latitude, req.Longitude); err != nil {
+			return nil, err
+		}
+		property.Latitude = req.Latitude
+		property.Longitude = req.Longitude
 	}
 	if req.Status != nil {
 		status, err := enums.ParsePropertyStatus(*req.Status)
