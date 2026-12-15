@@ -29,6 +29,37 @@ func TestLoad_ProductionRejectsWeakSecret(t *testing.T) {
 	}
 }
 
+func TestLoad_SeedDemoDataFlag(t *testing.T) {
+	t.Setenv("APP_ENV", "development")
+	t.Setenv("JWT_SECRET", "")
+	t.Setenv("SEED_DEMO_DATA", "")
+	cfg, err := Load()
+	if err != nil {
+		t.Fatalf("load: %v", err)
+	}
+	if cfg.SeedDemoData {
+		t.Fatal("demo seed must be off by default")
+	}
+
+	t.Setenv("SEED_DEMO_DATA", "true")
+	cfg, err = Load()
+	if err != nil {
+		t.Fatalf("load: %v", err)
+	}
+	if !cfg.SeedDemoData {
+		t.Fatal("SEED_DEMO_DATA=true must enable demo seed")
+	}
+
+	t.Setenv("SEED_DEMO_DATA", "not-a-bool")
+	cfg, err = Load()
+	if err != nil {
+		t.Fatalf("load: %v", err)
+	}
+	if cfg.SeedDemoData {
+		t.Fatal("invalid SEED_DEMO_DATA value must fall back to off")
+	}
+}
+
 func TestLoad_DevelopmentGeneratesEphemeralSecret(t *testing.T) {
 	t.Setenv("APP_ENV", "development")
 	t.Setenv("JWT_SECRET", "")

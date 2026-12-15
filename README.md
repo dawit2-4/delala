@@ -26,8 +26,9 @@ it, and do not copy configuration from it.
 
 Database migrations are defined in
 `backend-go/internal/infrastructure/database/migrations.go` and run
-automatically when the backend starts. There is no separate migration step
-and no demo-data seed: a fresh database starts empty.
+automatically when the backend starts. There is no separate migration step,
+and a fresh database starts empty unless you opt in to demo data with
+`SEED_DEMO_DATA=true` (see "Demo data" below).
 
 More detail: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
@@ -197,6 +198,7 @@ through to the backend container. See `.env.example` for the full list.
 | `SMTP_HOST` / `SMTP_PORT` / `SMTP_USER` / `SMTP_PASS` / `SMTP_FROM` | empty / `587` / empty / empty / empty | Optional; verification/reset emails. Empty = email not configured. |
 | `BROKER_DEFAULT_PHONE` / `BROKER_DEFAULT_WHATSAPP` / `BROKER_DEFAULT_FULL_NAME` | empty / empty / `Delala Support` | Optional default broker contact. |
 | `ADMIN_PHONE` / `ADMIN_PASSWORD` / `ADMIN_FULL_NAME` / `ADMIN_EMAIL` | empty / empty / `Super Admin` / empty | Optional admin seed account — see below. |
+| `SEED_DEMO_DATA` | `false` | Optional demo brokers/listings/insights — see "Demo data" below. Refused in production. |
 
 Email and Cloudinary are optional: without `SMTP_*` no verification/reset
 email is sent, and without `CLOUDINARY_*` uploaded media is stored locally
@@ -220,6 +222,36 @@ existing account: if the phone already belongs to a non-admin user it logs
 a warning and leaves it alone. Similarly, `BROKER_DEFAULT_PHONE` /
 `BROKER_DEFAULT_WHATSAPP` seed the platform's primary broker contact when
 set.
+
+### Demo data
+
+A fresh database starts empty — no listings, so the homepage, insights
+and the price-guessing game have nothing to show (the game needs at
+least one **published** property to build a round). For local
+development and demos, set `SEED_DEMO_DATA=true` in `.env` (Compose) or
+`backend-go/.env` (local) and restart the backend. On startup it creates,
+idempotently (restarting never duplicates rows or overwrites edits):
+
+- 3 demo brokers and 1 demo customer (logins below),
+- 10 Addis Ababa listings (9 published/`AVAILABLE`, 2 featured, 1
+  reserved) with features and gradient-placeholder media,
+- 8 market-insight observations.
+
+Demo logins (phone / password `Demo1234!` for all):
+
+| Role | Phone |
+|---|---|
+| Broker — Almaz Tesfaye | `0911000001` |
+| Broker — Dawit Bekele | `0911000002` |
+| Broker — Sara Alemu | `0911000003` |
+| Customer — Hanna Girma | `0911000004` |
+
+> ⚠️ Demo accounts share a documented password. Never enable
+> `SEED_DEMO_DATA` on a shared or production deployment — the backend
+> refuses to seed when `APP_ENV=production`, but a development-mode
+> server reachable by others is still exposed. To remove demo data,
+> wipe the database volume (`docker compose down -v`) and start again
+> with the flag off.
 
 ## Ports and URLs
 
@@ -324,8 +356,10 @@ npm run build       # production build
 - Auth rate limiting is per backend instance (in-memory).
 - There is no endpoint to create a transaction record yet; admins can list
   transactions and update their status.
-- A fresh database has no seed/demo data; listings appear only after a
-  broker creates and publishes them. Seed the admin via `ADMIN_*` env vars.
+- A fresh database starts empty by default; listings appear only after a
+  broker creates and publishes them. For local dev/demos, opt in to demo
+  data with `SEED_DEMO_DATA=true` (see "Demo data" above), and seed the
+  admin via `ADMIN_*` env vars.
 - `backend/` is the legacy C++/Drogon implementation plus an older Go copy.
   It is kept for reference only — do not build or deploy it. The supported
   backend is `backend-go/`.

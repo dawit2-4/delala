@@ -2,9 +2,9 @@
 
 import { useEffect, useState, useRef } from 'react';
 import Link from 'next/link';
-import { Trophy, Gamepad2, LogIn, Sparkles, Loader2, MapPin, BedDouble, Maximize, RotateCcw } from 'lucide-react';
+import { Trophy, Gamepad2, LogIn, Sparkles, Loader2, MapPin, BedDouble, Maximize, CalendarClock } from 'lucide-react';
 import type { Property, GameGuess, LeaderboardEntry } from '@/types';
-import { gameApi } from '@/lib/api';
+import { ApiError, gameApi } from '@/lib/api';
 import { useAuth } from '@/lib/auth-context';
 import { MediaPlaceholder } from '@/components/property/media-placeholder';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -35,9 +35,24 @@ export default function GamePage() {
     try {
       const r = await gameApi.currentRound();
       setRound(r);
+      // One guess per daily round: if they already played today, show
+      // their result instead of a form that would only conflict.
+      const history = await gameApi.myGuesses().catch(() => [] as GameGuess[]);
+      const played = history.find((g) => g.roundId === r.roundId);
+      if (played) {
+        setResult(played);
+        setPhase('revealed');
+      }
       setLeaderboard(await gameApi.leaderboard());
-    } catch {
-      toast.error('Could not load the game round');
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 404) {
+        // No published property to build a round from yet — a friendly
+        // empty state, not an error.
+        setRound(null);
+        setLeaderboard(await gameApi.leaderboard().catch(() => [] as LeaderboardEntry[]));
+      } else {
+        toast.error('Could not load the game round');
+      }
     } finally {
       setLoading(false);
     }
@@ -60,9 +75,23 @@ export default function GamePage() {
       setPhase('revealed');
       setLeaderboard(await gameApi.leaderboard());
     } catch (err) {
-      toast.error('Could not submit your guess', {
-        description: err instanceof Error ? err.message : 'Try again.',
-      });
+      if (err instanceof ApiError && err.status === 409) {
+        // Already guessed this round (e.g. in another tab): reveal the
+        // recorded result instead of leaving a dead form.
+        const history = await gameApi.myGuesses().catch(() => [] as GameGuess[]);
+        const played = history.find((g) => g.roundId === round.roundId);
+        if (played) {
+          setResult(played);
+          setPhase('revealed');
+          setLeaderboard(await gameApi.leaderboard().catch(() => leaderboard));
+        } else {
+          toast.error('You have already guessed for this round');
+        }
+      } else {
+        toast.error('Could not submit your guess', {
+          description: err instanceof Error ? err.message : 'Try again.',
+        });
+      }
     } finally {
       setSubmitting(false);
     }
@@ -142,7 +171,7 @@ export default function GamePage() {
                   </Button>
                 </div>
                 <p className="text-xs text-muted-foreground">
-                  Guess the full asking price in Ethiopian Birr. One guess per property.
+                  Guess the full asking price in Ethiopian Birr. One guess per day.
                 </p>
               </div>
             ) : (
@@ -165,9 +194,18 @@ export default function GamePage() {
                       {result.points >= 800 ? ' Incredible — you know this market!' : result.points >= 400 ? ' Solid guess.' : ' The market is full of surprises!'}
                     </p>
                   </div>
-                  <Button variant="outline" className="w-full gap-2" onClick={loadRound}>
-                    <RotateCcw className="h-4 w-4" /> Play another round
-                  </Button>
+                  <p className="flex items-center justify-center gap-2 text-center text-sm text-muted-foreground">
+                    <CalendarClock className="h-4 w-4 text-primary" />
+                    That&apos;s today&apos;s round — a new property arrives tomorrow.
+                  </p>
+                  <div className="flex gap-2">
+                    <Button asChild variant="outline" className="flex-1">
+                      <a href="#leaderboard">View leaderboard</a>
+                    </Button>
+                    <Button asChild className="flex-1">
+                      <Link href="/properties">Browse properties</Link>
+                    </Button>
+                  </div>
                 </div>
               )
             )}
@@ -182,7 +220,7 @@ export default function GamePage() {
 
 function LeaderboardCard({ entries, className }: { entries: LeaderboardEntry[]; className?: string }) {
   return (
-    <div className={cn('rounded-2xl border border-border/60 bg-card p-5 shadow-sm', className)}>
+    <div id="leaderboard" className={cn('scroll-mt-24 rounded-2xl border border-border/60 bg-card p-5 shadow-sm', className)}>
       <h3 className="flex items-center gap-2 font-bold">
         <Trophy className="h-5 w-5 text-warning" /> Leaderboard
       </h3>

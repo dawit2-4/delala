@@ -336,6 +336,7 @@ type GuessRequest struct {
 
 type GameGuessDTO struct {
 	ID            string `json:"id"`
+	RoundID       string `json:"roundId"`
 	PropertyID    string `json:"propertyId"`
 	PropertyTitle string `json:"propertyTitle"`
 	GuessedEtb    int64  `json:"guessedEtb"`
