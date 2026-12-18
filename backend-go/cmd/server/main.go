@@ -25,6 +25,7 @@ import (
 	"delala-backend/internal/infrastructure/email"
 	"delala-backend/internal/infrastructure/repositories"
 	"delala-backend/internal/infrastructure/security"
+	"delala-backend/internal/infrastructure/seed"
 	"delala-backend/internal/presentation"
 	"delala-backend/internal/presentation/handlers"
 )
@@ -77,6 +78,14 @@ func main() {
 
 	seedAdmin(ctx, cfg, userRepo, passwordHasher)
 	seedPrimaryContact(ctx, cfg, delalaContactRepo)
+	seedDemoData(ctx, cfg, seed.Deps{
+		Users:        userRepo,
+		Properties:   propertyRepo,
+		Media:        propertyMediaRepo,
+		Contacts:     delalaContactRepo,
+		Observations: marketObservationRepo,
+		Hasher:       passwordHasher,
+	})
 
 	authService := services.NewAuthService(
 		userRepo, authCodeRepo, refreshRepo, passwordHasher, jwtService,
@@ -205,6 +214,25 @@ func seedAdmin(ctx context.Context, cfg *config.AppConfig, userRepo *repositorie
 		log.Fatalf("Failed to seed admin user: %v", err)
 	}
 	log.Printf("Seeded SUPER_ADMIN account for %s", phone.Value())
+}
+
+// seedDemoData creates demo brokers/listings/insights when SEED_DEMO_DATA
+// is enabled. It is off by default and always refused in production:
+// demo accounts have a documented shared password.
+func seedDemoData(ctx context.Context, cfg *config.AppConfig, deps seed.Deps) {
+	if !cfg.SeedDemoData {
+		return
+	}
+	if cfg.IsProduction() {
+		log.Printf("WARNING: SEED_DEMO_DATA is set but APP_ENV=production; refusing to seed demo data")
+		return
+	}
+	result, err := seed.Run(ctx, deps)
+	if err != nil {
+		log.Fatalf("Failed to seed demo data: %v", err)
+	}
+	log.Printf("Demo seed ready (created %d users, %d properties, %d market observations; existing demo rows kept)",
+		result.Users, result.Properties, result.Observations)
 }
 
 // seedPrimaryContact creates the platform's primary delala contact from

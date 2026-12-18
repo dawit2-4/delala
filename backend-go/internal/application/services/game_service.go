@@ -120,6 +120,7 @@ func (s *GameService) SubmitGuess(ctx context.Context, userID uuid.UUID, req dto
 
 	return &dtos.GameGuessDTO{
 		ID:            guess.ID.String(),
+		RoundID:       roundID.String(),
 		PropertyID:    propertyID.String(),
 		PropertyTitle: property.Title,
 		GuessedEtb:    req.GuessedEtb,
@@ -175,6 +176,7 @@ func (s *GameService) GetUserGameHistory(ctx context.Context, userID uuid.UUID) 
 		}
 		result = append(result, dtos.GameGuessDTO{
 			ID:            guess.ID.String(),
+			RoundID:       guess.RoundID.String(),
 			PropertyID:    guess.PropertyID.String(),
 			PropertyTitle: title,
 			GuessedEtb:    guess.GuessedEtb.ETBWhole(),

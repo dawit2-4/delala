@@ -87,6 +87,7 @@ export interface MarketObservation {
 
 export interface GameGuess {
   id: string;
+  roundId?: string;
   propertyId: string;
   propertyTitle: string;
   guessedEtb: number;

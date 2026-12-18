@@ -92,6 +92,9 @@ type AppConfig struct {
 	CORSOrigins   []string // parsed FRONTEND_URL (comma-separated)
 	UploadDir     string
 	PublicBaseURL string // optional; makes uploaded-file URLs absolute
+	// SeedDemoData (SEED_DEMO_DATA=true) creates demo brokers/listings on
+	// startup. Off by default and always refused in production.
+	SeedDemoData bool
 }
 
 func (c *AppConfig) IsProduction() bool { return c.AppEnv == "production" }
@@ -164,6 +167,7 @@ func Load() (*AppConfig, error) {
 		FrontendURL:   getEnv("FRONTEND_URL", "http://localhost:3000"),
 		UploadDir:     getEnv("UPLOAD_DIR", "uploads"),
 		PublicBaseURL: strings.TrimRight(getEnv("PUBLIC_BASE_URL", ""), "/"),
+		SeedDemoData:  getEnvBool("SEED_DEMO_DATA", false),
 	}
 
 	for _, origin := range strings.Split(cfg.FrontendURL, ",") {
@@ -245,6 +249,16 @@ func (c *AppConfig) validate() error {
 func getEnv(key, defaultValue string) string {
 	if value := os.Getenv(key); value != "" {
 		return value
+	}
+	return defaultValue
+}
+
+func getEnvBool(key string, defaultValue bool) bool {
+	if value := os.Getenv(key); value != "" {
+		if boolVal, err := strconv.ParseBool(strings.TrimSpace(value)); err == nil {
+			return boolVal
+		}
+		log.Warn().Str("key", key).Msg("Ignoring non-boolean environment value")
 	}
 	return defaultValue
 }
