@@ -51,7 +51,7 @@ func (h *AdminHandler) CreateDelala(c *gin.Context) {
 		FullName    string  `json:"fullName" binding:"required"`
 		PhoneNumber string  `json:"phoneNumber" binding:"required"`
 		Email       *string `json:"email,omitempty" binding:"omitempty,email"`
-		Password    string  `json:"password" binding:"required,min=8,max=72"`
+		Password    string  `json:"password" binding:"required,min=10,max=72"`
 	}
 	if err := c.ShouldBindJSON(&req); err != nil {
 		common.RespondValidationError(c, err)

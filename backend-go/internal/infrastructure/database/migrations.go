@@ -400,6 +400,28 @@ var Migrations = []Migration{
 			EXCEPTION WHEN duplicate_object THEN NULL; END $$;
 		`,
 	},
+	{
+		Version: 18,
+		Name:    "google_login_nullable_phone_password",
+		SQL: `
+			ALTER TABLE users ADD COLUMN IF NOT EXISTS google_subject TEXT;
+			CREATE UNIQUE INDEX IF NOT EXISTS idx_users_google_subject
+				ON users(google_subject) WHERE google_subject IS NOT NULL;
+			-- Google-only accounts have no phone and no password.
+			ALTER TABLE users ALTER COLUMN phone_number DROP NOT NULL;
+			ALTER TABLE users ALTER COLUMN password_hash DROP NOT NULL;
+			DO $$ BEGIN
+				ALTER TABLE users ADD CONSTRAINT chk_users_has_credential
+					CHECK (password_hash IS NOT NULL OR google_subject IS NOT NULL);
+			EXCEPTION WHEN duplicate_object THEN NULL; END $$;
+			-- One-time Google exchange codes reuse auth_codes.
+			ALTER TABLE auth_codes DROP CONSTRAINT IF EXISTS chk_auth_codes_purpose;
+			DO $$ BEGIN
+				ALTER TABLE auth_codes ADD CONSTRAINT chk_auth_codes_purpose
+					CHECK (purpose IN ('email_verification', 'password_reset', 'google_exchange'));
+			EXCEPTION WHEN duplicate_object THEN NULL; END $$;
+		`,
+	},
 }
 
 type Migration struct {

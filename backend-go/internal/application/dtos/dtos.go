@@ -5,7 +5,7 @@ type RegisterRequest struct {
 	FullName    string  `json:"fullName" binding:"required,min=2,max=100"`
 	PhoneNumber string  `json:"phoneNumber" binding:"required"`
 	Email       *string `json:"email,omitempty" binding:"omitempty,email"`
-	Password    string  `json:"password" binding:"required,min=8,max=72"`
+	Password    string  `json:"password" binding:"required,min=10,max=72"`
 	// Role is optional: CUSTOMER (default) or DELALA (broker self-registration).
 	// SUPER_ADMIN can never be self-registered.
 	Role string `json:"role,omitempty" binding:"omitempty,oneof=CUSTOMER DELALA"`
@@ -21,8 +21,10 @@ type RefreshTokenRequest struct {
 }
 
 type ChangePasswordRequest struct {
-	CurrentPassword string `json:"currentPassword" binding:"required"`
-	NewPassword     string `json:"newPassword" binding:"required,min=8,max=72"`
+	// CurrentPassword may be empty only when the account has no password
+	// yet (Google-only account setting its first password).
+	CurrentPassword string `json:"currentPassword"`
+	NewPassword     string `json:"newPassword" binding:"required,min=10,max=72"`
 }
 
 type ForgotPasswordRequest struct {
@@ -34,7 +36,7 @@ type ResetPasswordRequest struct {
 	PhoneNumber string `json:"phoneNumber,omitempty"`
 	Email       string `json:"email,omitempty" binding:"omitempty,email"`
 	Code        string `json:"code" binding:"required"`
-	NewPassword string `json:"newPassword" binding:"required,min=8,max=72"`
+	NewPassword string `json:"newPassword" binding:"required,min=10,max=72"`
 }
 
 type VerifyEmailRequest struct {
@@ -60,7 +62,11 @@ type UserInfo struct {
 	Role          string  `json:"role"`
 	IsActive      bool    `json:"isActive"`
 	EmailVerified bool    `json:"emailVerified"`
-	CreatedAt     string  `json:"createdAt"`
+	// HasPassword is false for Google-only accounts; GoogleLinked reports
+	// whether a Google identity is attached.
+	HasPassword  bool   `json:"hasPassword"`
+	GoogleLinked bool   `json:"googleLinked"`
+	CreatedAt    string `json:"createdAt"`
 }
 
 type MeResponse struct {
@@ -71,7 +77,14 @@ type MeResponse struct {
 	Role          string  `json:"role"`
 	IsActive      bool    `json:"isActive"`
 	EmailVerified bool    `json:"emailVerified"`
+	HasPassword   bool    `json:"hasPassword"`
+	GoogleLinked  bool    `json:"googleLinked"`
 	CreatedAt     string  `json:"createdAt"`
+}
+
+// AuthProvidersResponse tells the frontend which login methods are on.
+type AuthProvidersResponse struct {
+	Google bool `json:"google"`
 }
 
 // Property DTOs

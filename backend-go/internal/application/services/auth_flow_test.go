@@ -39,7 +39,7 @@ func registerReq(phone, email, role string) dtos.RegisterRequest {
 	req := dtos.RegisterRequest{
 		FullName:    "Test User",
 		PhoneNumber: phone,
-		Password:    "password123",
+		Password:    "Password123!",
 		Role:        role,
 	}
 	if email != "" {
@@ -117,24 +117,24 @@ func TestAuth_PasswordResetFlow(t *testing.T) {
 		wrong = "111111"
 	}
 	err = f.service.ResetPassword(ctx, dtos.ResetPasswordRequest{
-		PhoneNumber: "+251911000020", Code: wrong, NewPassword: "newpassword123",
+		PhoneNumber: "+251911000020", Code: wrong, NewPassword: "NewPassword123!",
 	})
 	require.Error(t, err)
-	_, err = f.service.Login(ctx, dtos.LoginRequest{PhoneNumber: "+251911000020", Password: "password123"}, "", "")
+	_, err = f.service.Login(ctx, dtos.LoginRequest{PhoneNumber: "+251911000020", Password: "Password123!"}, "", "")
 	require.NoError(t, err)
 
 	// Correct code resets; code is single-use; old refresh token is revoked.
 	require.NoError(t, f.service.ResetPassword(ctx, dtos.ResetPasswordRequest{
-		PhoneNumber: "+251911000020", Code: code, NewPassword: "newpassword123",
+		PhoneNumber: "+251911000020", Code: code, NewPassword: "NewPassword123!",
 	}))
 	err = f.service.ResetPassword(ctx, dtos.ResetPasswordRequest{
-		PhoneNumber: "+251911000020", Code: code, NewPassword: "anotherpassword1",
+		PhoneNumber: "+251911000020", Code: code, NewPassword: "AnotherPassword1!",
 	})
 	require.Error(t, err)
 
-	_, err = f.service.Login(ctx, dtos.LoginRequest{PhoneNumber: "+251911000020", Password: "password123"}, "", "")
+	_, err = f.service.Login(ctx, dtos.LoginRequest{PhoneNumber: "+251911000020", Password: "Password123!"}, "", "")
 	require.Error(t, err)
-	_, err = f.service.Login(ctx, dtos.LoginRequest{PhoneNumber: "+251911000020", Password: "newpassword123"}, "", "")
+	_, err = f.service.Login(ctx, dtos.LoginRequest{PhoneNumber: "+251911000020", Password: "NewPassword123!"}, "", "")
 	require.NoError(t, err)
 
 	_, err = f.service.RefreshTokens(ctx, oldRefresh)

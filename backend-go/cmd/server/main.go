@@ -23,6 +23,7 @@ import (
 	"delala-backend/internal/infrastructure/config"
 	"delala-backend/internal/infrastructure/database"
 	"delala-backend/internal/infrastructure/email"
+	"delala-backend/internal/infrastructure/google"
 	"delala-backend/internal/infrastructure/repositories"
 	"delala-backend/internal/infrastructure/security"
 	"delala-backend/internal/infrastructure/seed"
@@ -109,7 +110,11 @@ func main() {
 	)
 
 	router := presentation.NewRouter(
-		handlers.NewAuthHandler(authService),
+		handlers.NewAuthHandler(authService, handlers.AuthHandlerOptions{
+			GoogleClient:  google.NewClient(cfg.Google),
+			FrontendURL:   firstOrigin(cfg.CORSOrigins),
+			SecureCookies: cfg.IsProduction(),
+		}),
 		handlers.NewPropertyHandler(propertyService),
 		handlers.NewFavoriteHandler(favoriteService),
 		handlers.NewInquiryHandler(inquiryService),
@@ -154,6 +159,15 @@ func main() {
 		log.Fatalf("Server forced to shutdown: %v", err)
 	}
 	log.Println("Server exited")
+}
+
+// firstOrigin picks the frontend origin used for Google-login redirects
+// (FRONTEND_URL may list several CORS origins; the first is canonical).
+func firstOrigin(origins []string) string {
+	if len(origins) == 0 {
+		return "http://localhost:3000"
+	}
+	return origins[0]
 }
 
 // seedAdmin creates the SUPER_ADMIN account from ADMIN_* env vars when set.

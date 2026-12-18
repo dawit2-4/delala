@@ -19,6 +19,7 @@ type UserRepository interface {
 	FindByID(ctx context.Context, id uuid.UUID) (*entities.User, error)
 	FindByPhoneNumber(ctx context.Context, phone valueobjects.PhoneNumber) (*entities.User, error)
 	FindByEmail(ctx context.Context, email valueobjects.Email) (*entities.User, error)
+	FindByGoogleSubject(ctx context.Context, subject string) (*entities.User, error)
 	FindByRole(ctx context.Context, role enums.UserRole) ([]*entities.User, error)
 	FindAll(ctx context.Context, limit, offset int) ([]*entities.User, error)
 	CountByRole(ctx context.Context, role enums.UserRole) (int64, error)
@@ -38,6 +39,9 @@ type AuthCodeRepository interface {
 	// FindLatestUnused returns the newest unused code for user+purpose, or nil.
 	FindLatestUnused(ctx context.Context, userID uuid.UUID, purpose string) (*entities.AuthCode, error)
 	MarkUsed(ctx context.Context, id uuid.UUID) error
+	// FindUnusedByHash resolves a presented code (e.g. Google exchange)
+	// without knowing the user first. Returns (nil, nil) when absent.
+	FindUnusedByHash(ctx context.Context, purpose, codeHash string) (*entities.AuthCode, error)
 	IncrementAttempts(ctx context.Context, id uuid.UUID) error
 }
 

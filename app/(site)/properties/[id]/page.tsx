@@ -23,7 +23,7 @@ import { MortgageCalculator } from '@/components/calculator/mortgage-calculator'
 
 export default function PropertyDetailPage() {
   const params = useParams<{ id: string }>();
-  const { user } = useAuth();
+  const { user, loading: authLoading } = useAuth();
   const [property, setProperty] = useState<Property | null>(null);
   const [similar, setSimilar] = useState<Property[]>([]);
   const [loading, setLoading] = useState(true);
@@ -198,14 +198,16 @@ export default function PropertyDetailPage() {
                 </span>
                 <h2 className="font-semibold">Contact the broker</h2>
                 <p className="text-sm leading-relaxed text-muted-foreground">
-                  {user
-                    ? 'Reveal the broker\u2019s phone number and WhatsApp to arrange a viewing.'
-                    : 'Registration is required to access the broker\u2019s contact information. It only takes a minute.'}
+                  {authLoading
+                    ? 'Checking your account…'
+                    : user
+                      ? 'Reveal the broker\u2019s phone number and WhatsApp to arrange a viewing.'
+                      : 'Registration is required to access the broker\u2019s contact information. It only takes a minute.'}
                 </p>
-                <Button className="w-full gap-2" size="lg" onClick={handleContactClick}>
-                  {user ? <><Phone className="h-4 w-4" /> Show broker contact</> : <><LogIn className="h-4 w-4" /> Log in to see contact</>}
+                <Button className="w-full gap-2" size="lg" onClick={handleContactClick} disabled={authLoading}>
+                  {authLoading ? 'Please wait…' : user ? <><Phone className="h-4 w-4" /> Show broker contact</> : <><LogIn className="h-4 w-4" /> Log in to see contact</>}
                 </Button>
-                {!user && (
+                {!authLoading && !user && (
                   <p className="text-xs text-muted-foreground">
                     New here? <Link href="/register" className="font-semibold text-primary hover:underline">Create a free account</Link>
                   </p>

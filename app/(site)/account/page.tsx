@@ -6,6 +6,8 @@ import { Heart, FileText, LogIn } from 'lucide-react';
 import type { Property, Inquiry } from '@/types';
 import { authApi, favoritesApi, inquiriesApi } from '@/lib/api';
 import { Input } from '@/components/ui/input';
+import { PasswordField } from '@/components/auth/password-field';
+import { isStrongPassword } from '@/lib/password';
 import { Label } from '@/components/ui/label';
 import { toast } from 'sonner';
 import { useAuth } from '@/lib/auth-context';
@@ -78,7 +80,8 @@ export default function AccountPage() {
       <header className="mb-8">
         <h1 className="text-2xl font-bold sm:text-3xl">Hello, {user.fullName.split(' ')[0]}</h1>
         <p className="mt-1 text-sm text-muted-foreground">
-          {user.role === 'BROKER' ? 'Broker account' : user.role === 'SUPER_ADMIN' ? 'Admin account' : 'Customer account'} · {user.phone}
+          {user.role === 'BROKER' ? 'Broker account' : user.role === 'SUPER_ADMIN' ? 'Admin account' : 'Customer account'}
+          {user.phone ? ` · ${user.phone}` : user.email ? ` · ${user.email}` : ''}
         </p>
       </header>
 
@@ -107,17 +110,37 @@ export default function AccountPage() {
       </section>
 
       <section className="mb-12 max-w-md">
-        <h2 className="mb-4 text-xl font-bold">Change password</h2>
+        <h2 className="mb-4 text-xl font-bold">
+          {user.hasPassword === false ? 'Set a password' : 'Change password'}
+        </h2>
         <div className="space-y-3 rounded-2xl border border-border/60 bg-card p-5">
-          <div className="space-y-1.5">
-            <Label>Current password</Label>
-            <Input type="password" value={currentPassword} onChange={(e) => setCurrentPassword(e.target.value)} />
-          </div>
+          {user.hasPassword === false ? (
+            <p className="text-sm text-muted-foreground">
+              You signed in with Google and have no password yet. Set one to also log in
+              with your phone number later.
+            </p>
+          ) : (
+            <div className="space-y-1.5">
+              <Label>Current password</Label>
+              <PasswordField
+                value={currentPassword}
+                onChange={setCurrentPassword}
+                placeholder="Current password"
+                autoComplete="current-password"
+              />
+            </div>
+          )}
           <div className="space-y-1.5">
             <Label>New password</Label>
-            <Input type="password" placeholder="At least 8 characters" value={newPassword} onChange={(e) => setNewPassword(e.target.value)} />
+            <PasswordField value={newPassword} onChange={setNewPassword} showStrength />
           </div>
-          <Button disabled={changing || !currentPassword || newPassword.length < 8} onClick={async () => {
+          <Button
+            disabled={
+              changing ||
+              (user.hasPassword !== false && !currentPassword) ||
+              !isStrongPassword(newPassword)
+            }
+            onClick={async () => {
             setChanging(true);
             try {
               await authApi.changePassword(currentPassword, newPassword);

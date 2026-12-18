@@ -10,6 +10,7 @@ interface AuthState {
   login: (phone: string, password: string) => Promise<User>;
   register: (payload: { fullName: string; phone: string; email?: string; password: string; role?: 'CUSTOMER' | 'BROKER' }) => Promise<User>;
   logout: () => Promise<void>;
+  loginWithGoogleCode: (code: string) => Promise<User>;
 }
 
 const AuthContext = createContext<AuthState>({
@@ -22,6 +23,9 @@ const AuthContext = createContext<AuthState>({
     throw new Error('AuthProvider missing');
   },
   logout: async () => {
+    throw new Error('AuthProvider missing');
+  },
+  loginWithGoogleCode: async () => {
     throw new Error('AuthProvider missing');
   },
 });
@@ -63,6 +67,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         logout: async () => {
           await authApi.logout();
           setUser(null);
+        },
+        loginWithGoogleCode: async (code) => {
+          const u = await authApi.googleExchange(code);
+          setUser(u);
+          return u;
         },
       }}
     >

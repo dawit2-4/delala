@@ -72,6 +72,18 @@ type BrokerConfig struct {
 	DefaultFullName string
 }
 
+// GoogleConfig holds "Login with Google" OAuth settings. The feature is
+// enabled only when both ClientID and ClientSecret are set.
+type GoogleConfig struct {
+	ClientID     string
+	ClientSecret string
+	RedirectURL  string
+}
+
+func (g GoogleConfig) Configured() bool {
+	return g.ClientID != "" && g.ClientSecret != ""
+}
+
 type AdminConfig struct {
 	Phone    string
 	Password string
@@ -88,6 +100,7 @@ type AppConfig struct {
 	Server        ServerConfig
 	Broker        BrokerConfig
 	Admin         AdminConfig
+	Google        GoogleConfig
 	FrontendURL   string   // raw FRONTEND_URL value
 	CORSOrigins   []string // parsed FRONTEND_URL (comma-separated)
 	UploadDir     string
@@ -163,6 +176,11 @@ func Load() (*AppConfig, error) {
 			Password: getEnv("ADMIN_PASSWORD", ""),
 			FullName: getEnv("ADMIN_FULL_NAME", "Super Admin"),
 			Email:    getEnv("ADMIN_EMAIL", ""),
+		},
+		Google: GoogleConfig{
+			ClientID:     getEnv("GOOGLE_CLIENT_ID", ""),
+			ClientSecret: getEnv("GOOGLE_CLIENT_SECRET", ""),
+			RedirectURL:  getEnv("GOOGLE_REDIRECT_URL", "http://localhost:8080/api/v1/auth/google/callback"),
 		},
 		FrontendURL:   getEnv("FRONTEND_URL", "http://localhost:3000"),
 		UploadDir:     getEnv("UPLOAD_DIR", "uploads"),

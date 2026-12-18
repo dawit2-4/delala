@@ -20,6 +20,9 @@ export interface User {
   role: UserRole;
   createdAt: string;
   isDemo?: boolean;
+  /** False for Google-only accounts that have not set a password yet. */
+  hasPassword?: boolean;
+  googleLinked?: boolean;
 }
 
 export interface PropertyMedia {

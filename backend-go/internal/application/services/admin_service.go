@@ -79,6 +79,9 @@ func (s *AdminService) CreateDelala(ctx context.Context, actorID uuid.UUID, full
 		}
 		emailVO = &e
 	}
+	if err := ValidateStrongPassword(password); err != nil {
+		return nil, err
+	}
 	passwordHash, err := s.passwordHasher.Hash(password)
 	if err != nil {
 		return nil, errors.NewDatabaseError("failed to hash password", err)
