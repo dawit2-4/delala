@@ -1,8 +1,10 @@
 'use client';
 
+import 'leaflet/dist/leaflet.css';
+
 import { Suspense, useEffect, useMemo, useRef, useState, useCallback } from 'react';
 import { useSearchParams } from 'next/navigation';
-import { Search, SlidersHorizontal, X, Building2 } from 'lucide-react';
+import { Search, SlidersHorizontal, X, Building2, LayoutGrid, Map as MapIcon } from 'lucide-react';
 import { propertiesApi, listNeighborhoods } from '@/lib/api';
 import type { Property, PropertyFilters, PropertyType } from '@/types';
 import { PropertyCard } from '@/components/property/property-card';
@@ -13,6 +15,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetTrigger } from '@/components/ui/sheet';
 import { Skeleton } from '@/components/ui/skeleton';
 import { propertyTypeLabel } from '@/lib/format';
+import { PropertiesMap } from '@/components/map/property-map';
 
 const CATEGORIES = [
   { value: 'ALL', label: 'All' },
@@ -40,6 +43,9 @@ function BrowseInner() {
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [view, setView] = useState<'list' | 'map'>('list');
+  const [mapItems, setMapItems] = useState<Property[]>([]);
+  const [mapLoading, setMapLoading] = useState(false);
   const sentinelRef = useRef<HTMLDivElement>(null);
   const neighborhoods = useMemo(() => listNeighborhoods(), []);
 
@@ -81,6 +87,26 @@ function BrowseInner() {
     obs.observe(el);
     return () => obs.disconnect();
   }, [loading, loadingMore, items.length, total, page, loadPage]);
+
+  useEffect(() => {
+    if (view !== 'map') return;
+    let cancelled = false;
+    setMapLoading(true);
+    propertiesApi
+      .list(filters, 1, 100)
+      .then((data) => {
+        if (!cancelled) setMapItems(data.items);
+      })
+      .catch(() => {
+        if (!cancelled) setMapItems([]);
+      })
+      .finally(() => {
+        if (!cancelled) setMapLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [view, filters]);
 
   function setFilter(patch: Partial<PropertyFilters>) {
     setFilters((f) => ({ ...f, ...patch }));
@@ -230,6 +256,30 @@ function BrowseInner() {
         </Sheet>
       </div>
 
+      {/* List / Map toggle */}
+      <div className="mt-4 inline-flex rounded-full border border-border bg-card p-1" role="tablist" aria-label="Results view">
+        <button
+          role="tab"
+          aria-selected={view === 'list'}
+          onClick={() => setView('list')}
+          className={`inline-flex items-center gap-1.5 rounded-full px-4 py-1.5 text-sm font-medium transition ${
+            view === 'list' ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:text-foreground'
+          }`}
+        >
+          <LayoutGrid className="h-4 w-4" /> List
+        </button>
+        <button
+          role="tab"
+          aria-selected={view === 'map'}
+          onClick={() => setView('map')}
+          className={`inline-flex items-center gap-1.5 rounded-full px-4 py-1.5 text-sm font-medium transition ${
+            view === 'map' ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:text-foreground'
+          }`}
+        >
+          <MapIcon className="h-4 w-4" /> Map
+        </button>
+      </div>
+
       {/* Active filters */}
       {activeFilterCount > 0 && (
         <div className="mt-3 flex items-center gap-2 text-sm text-muted-foreground">
@@ -242,7 +292,13 @@ function BrowseInner() {
 
       {/* Results */}
       <div className="mt-6">
-        {loading ? (
+        {view === 'map' ? (
+          mapLoading ? (
+            <Skeleton className="h-[60vh] min-h-[380px] rounded-2xl" />
+          ) : (
+            <PropertiesMap properties={mapItems} />
+          )
+        ) : loading ? (
           <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
             {[...Array(6)].map((_, i) => <Skeleton key={i} className="h-80 rounded-2xl" />)}
           </div>

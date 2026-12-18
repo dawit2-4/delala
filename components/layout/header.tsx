@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { useState } from 'react';
-import { Home, Building2, BarChart3, Info, LogOut, LayoutDashboard, Heart, KeyRound } from 'lucide-react';
+import { Home, Building2, BarChart3, Calculator, Info, LogOut, LayoutDashboard, Heart, KeyRound } from 'lucide-react';
 import { useAuth } from '@/lib/auth-context';
 import {
   DropdownMenu,
@@ -20,6 +20,7 @@ const NAV = [
   { href: '/', label: 'Home', icon: Home },
   { href: '/properties', label: 'Browse Properties', icon: Building2 },
   { href: '/insights', label: 'Market Insights', icon: BarChart3 },
+  { href: '/calculator', label: 'Mortgage Calculator', icon: Calculator },
   { href: '/about', label: 'About', icon: Info },
 ];
 

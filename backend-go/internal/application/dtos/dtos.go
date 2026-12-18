@@ -99,6 +99,8 @@ type PropertyDTO struct {
 	Bedrooms      int                `json:"bedrooms"`
 	Bathrooms     int                `json:"bathrooms"`
 	ParkingSpaces int                `json:"parkingSpaces"`
+	Latitude      *float64           `json:"latitude,omitempty"`
+	Longitude     *float64           `json:"longitude,omitempty"`
 	Status        string             `json:"status"`
 	IsFeatured    bool               `json:"isFeatured"`
 	Media         []PropertyMediaDTO `json:"media"`
@@ -131,27 +133,34 @@ type CreatePropertyRequest struct {
 	Bathrooms     int    `json:"bathrooms" binding:"gte=0,lte=100"`
 	ParkingSpaces int    `json:"parkingSpaces" binding:"gte=0,lte=100"`
 	// Status optional: defaults to INACTIVE (draft). AVAILABLE publishes.
+	Latitude   *float64 `json:"latitude,omitempty" binding:"omitempty,gte=-90,lte=90"`
+	Longitude  *float64 `json:"longitude,omitempty" binding:"omitempty,gte=-180,lte=180"`
 	Status     string   `json:"status" binding:"omitempty,oneof=AVAILABLE RESERVED SOLD INACTIVE"`
 	IsFeatured bool     `json:"isFeatured"`
 	Features   []string `json:"features"`
 }
 
 type UpdatePropertyRequest struct {
-	Title         *string   `json:"title,omitempty" binding:"omitempty,min=5,max=200"`
-	Description   *string   `json:"description,omitempty" binding:"omitempty,min=20"`
-	PropertyType  *string   `json:"propertyType,omitempty" binding:"omitempty,oneof=HOUSE APARTMENT VILLA CONDOMINIUM LAND"`
-	PriceEtb      *int64    `json:"priceEtb,omitempty" binding:"omitempty,gt=0"`
-	Currency      *string   `json:"currency,omitempty" binding:"omitempty,len=3"`
-	Location      *string   `json:"location,omitempty"`
-	Neighborhood  *string   `json:"neighborhood,omitempty"`
-	City          *string   `json:"city,omitempty"`
-	AreaSqm       *int      `json:"areaSqm,omitempty" binding:"omitempty,gt=0"`
-	Bedrooms      *int      `json:"bedrooms,omitempty" binding:"omitempty,gte=0"`
-	Bathrooms     *int      `json:"bathrooms,omitempty" binding:"omitempty,gte=0"`
-	ParkingSpaces *int      `json:"parkingSpaces,omitempty" binding:"omitempty,gte=0"`
-	Status        *string   `json:"status,omitempty" binding:"omitempty,oneof=AVAILABLE RESERVED SOLD INACTIVE"`
-	IsFeatured    *bool     `json:"isFeatured,omitempty"`
-	Features      *[]string `json:"features,omitempty"`
+	Title         *string  `json:"title,omitempty" binding:"omitempty,min=5,max=200"`
+	Description   *string  `json:"description,omitempty" binding:"omitempty,min=20"`
+	PropertyType  *string  `json:"propertyType,omitempty" binding:"omitempty,oneof=HOUSE APARTMENT VILLA CONDOMINIUM LAND"`
+	PriceEtb      *int64   `json:"priceEtb,omitempty" binding:"omitempty,gt=0"`
+	Currency      *string  `json:"currency,omitempty" binding:"omitempty,len=3"`
+	Location      *string  `json:"location,omitempty"`
+	Neighborhood  *string  `json:"neighborhood,omitempty"`
+	City          *string  `json:"city,omitempty"`
+	AreaSqm       *int     `json:"areaSqm,omitempty" binding:"omitempty,gt=0"`
+	Bedrooms      *int     `json:"bedrooms,omitempty" binding:"omitempty,gte=0"`
+	Bathrooms     *int     `json:"bathrooms,omitempty" binding:"omitempty,gte=0"`
+	ParkingSpaces *int     `json:"parkingSpaces,omitempty" binding:"omitempty,gte=0"`
+	Latitude      *float64 `json:"latitude,omitempty" binding:"omitempty,gte=-90,lte=90"`
+	Longitude     *float64 `json:"longitude,omitempty" binding:"omitempty,gte=-180,lte=180"`
+	// ClearCoordinates removes a previously set map location (absent
+	// latitude/longitude alone means "leave unchanged").
+	ClearCoordinates bool      `json:"clearCoordinates,omitempty"`
+	Status           *string   `json:"status,omitempty" binding:"omitempty,oneof=AVAILABLE RESERVED SOLD INACTIVE"`
+	IsFeatured       *bool     `json:"isFeatured,omitempty"`
+	Features         *[]string `json:"features,omitempty"`
 }
 
 type PropertyFilters struct {

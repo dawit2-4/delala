@@ -140,6 +140,7 @@ interface BackendProperty {
   priceEtb: number; city: string; neighborhood: string; location?: string;
   propertyType: Property['propertyType']; status: string;
   bedrooms?: number; bathrooms?: number; areaSqm?: number; parkingSpaces?: number;
+  latitude?: number | null; longitude?: number | null;
   features?: string[] | null; media?: BackendMedia[] | null;
   isFeatured?: boolean; views?: number; viewsCount?: number;
   listedAt?: string; createdAt?: string; isDemo?: boolean;
@@ -161,6 +162,8 @@ function mapProperty(b: BackendProperty): Property {
     bathrooms: b.bathrooms ?? 0,
     areaSqm: b.areaSqm ?? 0,
     parkingSpaces: b.parkingSpaces ?? 0,
+    latitude: b.latitude ?? null,
+    longitude: b.longitude ?? null,
     features: b.features ?? [],
     media: (b.media ?? []).map((m) => {
       const raw = m.url ?? m.mediaUrl ?? '';
@@ -280,6 +283,9 @@ export const propertiesApi = {
         bedrooms: payload.bedrooms ?? 0,
         bathrooms: payload.bathrooms ?? 0,
         parkingSpaces: payload.parkingSpaces ?? 0,
+        ...(payload.latitude != null && payload.longitude != null
+          ? { latitude: payload.latitude, longitude: payload.longitude }
+          : {}),
         status: payload.status ?? 'INACTIVE',
         isFeatured: payload.featured ?? false,
         features: payload.features ?? [],
@@ -304,6 +310,12 @@ export const propertiesApi = {
     if (payload.city !== undefined) body.city = payload.city;
     if (payload.neighborhood !== undefined) body.neighborhood = payload.neighborhood;
     if (payload.location !== undefined) body.location = payload.location;
+    if (payload.clearCoordinates) {
+      body.clearCoordinates = true;
+    } else if (payload.latitude != null && payload.longitude != null) {
+      body.latitude = payload.latitude;
+      body.longitude = payload.longitude;
+    }
     const data = await apiFetch<BackendProperty>(`/properties/${encodeURIComponent(id)}`, {
       method: 'PUT',
       body: JSON.stringify(body),

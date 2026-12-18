@@ -385,6 +385,21 @@ var Migrations = []Migration{
 			EXCEPTION WHEN duplicate_object THEN NULL; END $$;
 		`,
 	},
+	{
+		Version: 17,
+		Name:    "property_coordinates",
+		SQL: `
+			ALTER TABLE properties ADD COLUMN IF NOT EXISTS latitude DOUBLE PRECISION;
+			ALTER TABLE properties ADD COLUMN IF NOT EXISTS longitude DOUBLE PRECISION;
+			DO $$ BEGIN
+				ALTER TABLE properties ADD CONSTRAINT chk_properties_coordinates
+					CHECK (
+						(latitude IS NULL AND longitude IS NULL)
+						OR (latitude BETWEEN -90 AND 90 AND longitude BETWEEN -180 AND 180)
+					);
+			EXCEPTION WHEN duplicate_object THEN NULL; END $$;
+		`,
+	},
 }
 
 type Migration struct {

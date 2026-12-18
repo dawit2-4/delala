@@ -1,5 +1,7 @@
 'use client';
 
+import 'leaflet/dist/leaflet.css';
+
 import { useEffect, useState } from 'react';
 import { Plus, Pencil, Archive, Loader2, Building2 } from 'lucide-react';
 import type { Property, PropertyType, PropertyStatus } from '@/types';
@@ -16,6 +18,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Switch } from '@/components/ui/switch';
 import { formatEtbCompact, propertyTypeLabel, statusLabel } from '@/lib/format';
 import { toast } from 'sonner';
+import { LocationPicker } from '@/components/map/property-map';
 
 const EMPTY_FORM = {
   title: '',
@@ -29,6 +32,8 @@ const EMPTY_FORM = {
   areaSqm: '',
   features: '',
   featured: false,
+  latitude: '',
+  longitude: '',
 };
 
 export default function DashboardPropertiesPage() {
@@ -77,6 +82,8 @@ export default function DashboardPropertiesPage() {
       areaSqm: String(p.areaSqm),
       features: p.features.join(', '),
       featured: p.featured,
+      latitude: p.latitude != null ? String(p.latitude) : '',
+      longitude: p.longitude != null ? String(p.longitude) : '',
     });
     setDialogOpen(true);
   }
@@ -85,6 +92,21 @@ export default function DashboardPropertiesPage() {
     const price = Number(form.priceEtb.replace(/[^\d]/g, ''));
     if (form.title.trim().length < 5 || !price || form.description.trim().length < 20 || !(Number(form.areaSqm) > 0)) {
       toast.error('Title (5+ chars), description (20+ chars), price and area are required.');
+      return;
+    }
+    const hasLat = form.latitude.trim() !== '';
+    const hasLng = form.longitude.trim() !== '';
+    const latitude = hasLat ? Number(form.latitude) : null;
+    const longitude = hasLng ? Number(form.longitude) : null;
+    if (hasLat !== hasLng) {
+      toast.error('Set both latitude and longitude, or clear the location.');
+      return;
+    }
+    if (
+      (latitude !== null && !(latitude >= -90 && latitude <= 90)) ||
+      (longitude !== null && !(longitude >= -180 && longitude <= 180))
+    ) {
+      toast.error('Coordinates out of range: latitude -90 to 90, longitude -180 to 180.');
       return;
     }
     setSaving(true);
@@ -101,6 +123,11 @@ export default function DashboardPropertiesPage() {
       areaSqm: Number(form.areaSqm) || 0,
       features: form.features.split(',').map((f) => f.trim()).filter(Boolean),
       featured: form.featured,
+      ...(latitude !== null && longitude !== null
+        ? { latitude, longitude }
+        : editing && editing.latitude != null
+          ? { clearCoordinates: true }
+          : {}),
     };
     try {
       let saved: Property;
@@ -283,6 +310,61 @@ export default function DashboardPropertiesPage() {
             <div className="space-y-1.5">
               <Label>Features (comma separated)</Label>
               <Input value={form.features} onChange={(e) => setForm({ ...form, features: e.target.value })} placeholder="Parking, Garden, Security" />
+            </div>
+            <div className="space-y-2">
+              <div className="flex items-center justify-between">
+                <Label>Map location (optional)</Label>
+                {(form.latitude || form.longitude) && (
+                  <button
+                    type="button"
+                    className="text-xs font-medium text-primary hover:underline"
+                    onClick={() => setForm({ ...form, latitude: '', longitude: '' })}
+                  >
+                    Clear location
+                  </button>
+                )}
+              </div>
+              <LocationPicker
+                value={
+                  form.latitude.trim() !== '' &&
+                  form.longitude.trim() !== '' &&
+                  Number.isFinite(Number(form.latitude)) &&
+                  Number.isFinite(Number(form.longitude))
+                    ? { latitude: Number(form.latitude), longitude: Number(form.longitude) }
+                    : null
+                }
+                onChange={(coords) =>
+                  setForm({
+                    ...form,
+                    latitude: coords.latitude.toFixed(6),
+                    longitude: coords.longitude.toFixed(6),
+                  })
+                }
+              />
+              <p className="text-xs text-muted-foreground">
+                Click the map to drop a pin where the property is. Listings with a pin appear on the
+                browse map. Leave empty if you don&apos;t want to share an exact location.
+              </p>
+              <div className="grid grid-cols-2 gap-3">
+                <div className="space-y-1.5">
+                  <Label>Latitude</Label>
+                  <Input
+                    inputMode="decimal"
+                    value={form.latitude}
+                    onChange={(e) => setForm({ ...form, latitude: e.target.value })}
+                    placeholder="9.030000"
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <Label>Longitude</Label>
+                  <Input
+                    inputMode="decimal"
+                    value={form.longitude}
+                    onChange={(e) => setForm({ ...form, longitude: e.target.value })}
+                    placeholder="38.740000"
+                  />
+                </div>
+              </div>
             </div>
             <div className="space-y-1.5">
               <Label>Property photo (upload)</Label>

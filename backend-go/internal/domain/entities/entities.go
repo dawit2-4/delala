@@ -38,6 +38,8 @@ type Property struct {
 	Bedrooms      int
 	Bathrooms     int
 	ParkingSpaces int
+	Latitude      *float64
+	Longitude     *float64
 	Status        enums.PropertyStatus
 	IsFeatured    bool
 	Views         int64

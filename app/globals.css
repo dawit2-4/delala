@@ -96,3 +96,54 @@
     margin: 0;
   }
 }
+
+/* Leaflet price pins (divIcon) + popups */
+.delala-pin-wrapper {
+  background: transparent;
+  border: none;
+}
+.delala-price-pin {
+  display: inline-block;
+  transform: translate(-50%, -100%);
+  white-space: nowrap;
+  background: hsl(var(--primary));
+  color: hsl(var(--primary-foreground));
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1;
+  padding: 6px 9px;
+  border-radius: 999px;
+  border: 2px solid #fff;
+  box-shadow: 0 2px 8px rgb(0 0 0 / 0.35);
+  cursor: pointer;
+}
+.delala-dot-pin {
+  display: block;
+  width: 18px;
+  height: 18px;
+  border-radius: 999px;
+  background: hsl(var(--primary));
+  border: 3px solid #fff;
+  box-shadow: 0 2px 8px rgb(0 0 0 / 0.35);
+  cursor: grab;
+}
+.delala-popup {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 13px;
+  min-width: 160px;
+}
+.delala-popup-price {
+  color: hsl(var(--primary));
+  font-weight: 700;
+}
+.delala-popup a {
+  color: hsl(var(--primary));
+  font-weight: 600;
+  margin-top: 4px;
+}
+.leaflet-container {
+  font-family: inherit;
+  z-index: 0;
+}

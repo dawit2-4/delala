@@ -31,6 +31,7 @@ const propertyColumns = `
 	p.id, p.broker_id, p.title, COALESCE(p.description, ''), p.property_type,
 	p.price_etb, p.currency, COALESCE(p.location, ''), COALESCE(p.neighborhood, ''),
 	p.city, COALESCE(p.area_sqm, 0), p.bedrooms, p.bathrooms, p.parking_spaces,
+	p.latitude, p.longitude,
 	p.status, p.is_featured, p.created_at, p.updated_at,
 	(SELECT COUNT(*) FROM property_views pv WHERE pv.property_id = p.id) AS views`
 
@@ -109,13 +110,15 @@ func (r *PropertyRepository) Save(ctx context.Context, property *entities.Proper
 	query := `
 		INSERT INTO properties (id, broker_id, title, description, property_type, price_etb, currency,
 			location, neighborhood, city, area_sqm, bedrooms, bathrooms, parking_spaces,
+			latitude, longitude,
 			status, is_featured, created_at, updated_at)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18)`
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20)`
 	_, err := r.pool.Exec(ctx, query,
 		property.ID, property.BrokerID, property.Title, property.Description,
 		property.PropertyType.String(), property.PriceEtb.Cents(), property.Currency,
 		property.Location, property.Neighborhood, property.City,
 		property.AreaSqm, property.Bedrooms, property.Bathrooms, property.ParkingSpaces,
+		property.Latitude, property.Longitude,
 		property.Status.String(), property.IsFeatured, property.CreatedAt, property.UpdatedAt,
 	)
 	if err != nil {
@@ -130,14 +133,15 @@ func (r *PropertyRepository) Update(ctx context.Context, property *entities.Prop
 		UPDATE properties SET title = $2, description = $3,
 			property_type = $4, price_etb = $5, currency = $6, location = $7,
 			neighborhood = $8, city = $9, area_sqm = $10, bedrooms = $11,
-			bathrooms = $12, parking_spaces = $13, status = $14, is_featured = $15,
-			updated_at = $16
+			bathrooms = $12, parking_spaces = $13, latitude = $14, longitude = $15,
+			status = $16, is_featured = $17, updated_at = $18
 		WHERE id = $1`
 	_, err := r.pool.Exec(ctx, query,
 		property.ID, property.Title, property.Description,
 		property.PropertyType.String(), property.PriceEtb.Cents(), property.Currency,
 		property.Location, property.Neighborhood, property.City,
 		property.AreaSqm, property.Bedrooms, property.Bathrooms, property.ParkingSpaces,
+		property.Latitude, property.Longitude,
 		property.Status.String(), property.IsFeatured, property.UpdatedAt,
 	)
 	if err != nil {
@@ -352,6 +356,7 @@ func scanProperty(row pgx.Row) (*entities.Property, error) {
 		&propertyTypeStr, &priceCents, &property.Currency,
 		&property.Location, &property.Neighborhood, &property.City,
 		&property.AreaSqm, &property.Bedrooms, &property.Bathrooms, &property.ParkingSpaces,
+		&property.Latitude, &property.Longitude,
 		&statusStr, &property.IsFeatured, &property.CreatedAt, &property.UpdatedAt,
 		&property.Views,
 	)
