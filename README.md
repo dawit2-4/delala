@@ -178,6 +178,7 @@ through to the backend container. See `.env.example` for the full list.
 
 | Variable | Default | Notes |
 |---|---|---|
+| `DATABASE_URL` | empty | Optional connection string (`postgres://user:pass@host:port/db?sslmode=…`). When set (e.g. Render) it takes precedence over the discrete `DATABASE_*` fields below. |
 | `DATABASE_HOST` | `localhost` | `postgres` inside Compose. |
 | `DATABASE_PORT` | `5437` | Host port of the Compose Postgres; `5432` inside Compose / for a local install. |
 | `DATABASE_USER` | `delala_user` | |
@@ -190,7 +191,8 @@ through to the backend container. See `.env.example` for the full list.
 | `JWT_ACCESS_TOKEN_EXPIRY_MINUTES` | `15` | |
 | `JWT_REFRESH_TOKEN_EXPIRY_DAYS` | `7` | |
 | `SERVER_HOST` | `0.0.0.0` | |
-| `SERVER_PORT` | `8080` | |
+| `SERVER_PORT` | `8080` | Local/Compose listen port. |
+| `PORT` | *(unset)* | When set (managed hosts such as Render inject it), takes precedence over `SERVER_PORT`. |
 | `FRONTEND_URL` | `http://localhost:3000` | Frontend origin(s) for CORS; comma-separated list allowed. |
 | `UPLOAD_DIR` | `uploads` | Local media upload directory, served under `/uploads/`. Compose sets `/app/uploads` on a named volume. |
 | `PUBLIC_BASE_URL` | empty | Optional; makes uploaded-file URLs absolute (Compose: `http://localhost:8080`). |
@@ -375,16 +377,31 @@ npm run build       # production build
 └── netlify.toml          Netlify deploy config for the frontend
 ```
 
-## Deployment notes
+## Deployment
 
-- `netlify.toml` builds the frontend with the Next.js Netlify plugin. Set
-  `NEXT_PUBLIC_API_URL` in the Netlify environment to the deployed API's
-  public `/api/v1` URL (remember: build-time variable, so redeploy after
-  changing it). The backend and Postgres need their own hosting; the root
-  Compose file is a local-dev stack, not a production deployment.
-- Before any shared deployment: replace `JWT_SECRET` and the Postgres
-  password, terminate TLS in front of both services, and review the CORS
-  allow-list in the backend.
+Production deployment is **Render** (Go API + PostgreSQL, declared in
+[`render.yaml`](render.yaml)) + **Vercel** (Next.js frontend — Vercel hosts
+the frontend only). The full click-by-click guide, including env vars,
+free-tier caveats, smoke checklist and troubleshooting, is in
+[`DEPLOYMENT.md`](DEPLOYMENT.md).
+
+In short: apply the Render Blueprint (secrets are prompted in the
+dashboard, never committed; `JWT_SECRET` is Render-generated and
+`DATABASE_URL` is wired from the managed database), verify
+`https://<service>.onrender.com/health`, import the repo into Vercel with
+root directory `./` and `NEXT_PUBLIC_API_URL=https://<service>.onrender.com/api/v1`,
+then set `FRONTEND_URL` on Render to the exact Vercel URL and redeploy
+the backend. The backend binds Render's injected `PORT` and prefers
+`DATABASE_URL` when set; local/Compose runs are unchanged
+(`SERVER_PORT` + discrete `DATABASE_*`).
+
+Notes:
+
+- Cloudinary is required for real use (container disk is wiped on
+  redeploy) and SMTP for verification/reset email in production.
+- `netlify.toml` is a leftover alternative frontend config; the chosen
+  deployment is Vercel. The root Compose file is a local-dev stack, not
+  a production deployment.
 
 ## Known limitations
 
