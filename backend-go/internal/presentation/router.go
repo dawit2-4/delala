@@ -75,6 +75,10 @@ func NewRouter(
 		authRoutes.POST("/reset-password", codeLimiter, authHandler.ResetPassword)
 		authRoutes.POST("/verify-email", authLimiter, authHandler.VerifyEmail)
 		authRoutes.POST("/resend-verification", codeLimiter, authHandler.ResendVerification)
+		authRoutes.GET("/providers", authHandler.Providers)
+		authRoutes.GET("/google/start", authLimiter, authHandler.GoogleStart)
+		authRoutes.GET("/google/callback", authLimiter, authHandler.GoogleCallback)
+		authRoutes.POST("/google/exchange", authLimiter, authHandler.GoogleExchange)
 	}
 	protectedAuth := api.Group("/auth", auth)
 	{

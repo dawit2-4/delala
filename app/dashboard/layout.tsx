@@ -37,12 +37,31 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
     return (
       <div className="mx-auto max-w-md px-4 py-20 text-center">
         <h1 className="text-2xl font-bold">Broker access only</h1>
-        <p className="mt-2 text-sm text-muted-foreground">
-          This dashboard is reserved for the broker. Log in with a broker account to continue.
-        </p>
-        <Button asChild className="mt-6">
-          <Link href="/login?next=/dashboard">Log in as broker</Link>
-        </Button>
+        {user ? (
+          <>
+            <p className="mt-2 text-sm text-muted-foreground">
+              You are logged in as {user.fullName} with a customer account. This dashboard
+              is for broker accounts — your favorites and inquiries are on your account page.
+            </p>
+            <div className="mt-6 flex justify-center gap-3">
+              <Button asChild>
+                <Link href="/account">My account</Link>
+              </Button>
+              <Button asChild variant="outline">
+                <Link href="/properties">Browse properties</Link>
+              </Button>
+            </div>
+          </>
+        ) : (
+          <>
+            <p className="mt-2 text-sm text-muted-foreground">
+              This dashboard is reserved for the broker. Log in with a broker account to continue.
+            </p>
+            <Button asChild className="mt-6">
+              <Link href="/login?next=/dashboard">Log in as broker</Link>
+            </Button>
+          </>
+        )}
       </div>
     );
   }

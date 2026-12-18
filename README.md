@@ -199,6 +199,8 @@ through to the backend container. See `.env.example` for the full list.
 | `BROKER_DEFAULT_PHONE` / `BROKER_DEFAULT_WHATSAPP` / `BROKER_DEFAULT_FULL_NAME` | empty / empty / `Delala Support` | Optional default broker contact. |
 | `ADMIN_PHONE` / `ADMIN_PASSWORD` / `ADMIN_FULL_NAME` / `ADMIN_EMAIL` | empty / empty / `Super Admin` / empty | Optional admin seed account — see below. |
 | `SEED_DEMO_DATA` | `false` | Optional demo brokers/listings/insights — see "Demo data" below. Refused in production. |
+| `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` | empty | Optional "Login with Google" — both required to enable. See "Login with Google" below. |
+| `GOOGLE_REDIRECT_URL` | `http://localhost:8080/api/v1/auth/google/callback` | Must exactly match an authorized redirect URI on the Google OAuth client. |
 
 Email and Cloudinary are optional: without `SMTP_*` no verification/reset
 email is sent, and without `CLOUDINARY_*` uploaded media is stored locally
@@ -222,6 +224,45 @@ existing account: if the phone already belongs to a non-admin user it logs
 a warning and leaves it alone. Similarly, `BROKER_DEFAULT_PHONE` /
 `BROKER_DEFAULT_WHATSAPP` seed the platform's primary broker contact when
 set.
+
+### Login with Google
+
+Optional and off by default: without `GOOGLE_CLIENT_ID` and
+`GOOGLE_CLIENT_SECRET` the "Continue with Google" button is hidden and
+the Google endpoints report not-configured. Phone/password login is
+unaffected either way.
+
+How it works: the backend runs the OAuth 2.0 authorization-code flow
+(state + PKCE), verifies Google's ID token (signature, issuer, audience,
+expiry), and requires a Google-verified email. If that email belongs to
+an existing Delala account, Google is linked to it and the role is
+preserved (a broker stays a broker); otherwise a new customer account is
+created with no phone and no password (one can be set later from the
+account page). New passwords everywhere must be strong: at least 10
+characters with at least 3 of lowercase/uppercase/numbers/symbols, and
+the register/reset/change-password forms include a strength meter and a
+"Generate strong password" button.
+
+One-time Google Cloud setup:
+
+1. Go to <https://console.cloud.google.com/> and create (or pick) a
+   project.
+2. **APIs & Services → OAuth consent screen**: choose **External**, fill
+   in the app name (Delala) and your support email, save. While the app
+   is in "Testing" status, add your own Google account under
+   **Test users** or sign-in will be blocked for you.
+3. **APIs & Services → Credentials → Create credentials → OAuth client
+   ID**, application type **Web application**.
+4. Under **Authorized redirect URIs** add exactly:
+   `http://localhost:8080/api/v1/auth/google/callback`
+   (for production, add your real backend URL the same way, e.g.
+   `https://api.example.com/api/v1/auth/google/callback`, and set
+   `GOOGLE_REDIRECT_URL` to match).
+5. Copy the **Client ID** and **Client secret** into your real `.env`
+   (root `.env` for Compose, `backend-go/.env` for a local backend) as
+   `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET`. Never commit the secret.
+6. Restart/recreate the backend (`docker compose up -d backend`) and
+   reload the login page — the Google button appears.
 
 ### Demo data
 

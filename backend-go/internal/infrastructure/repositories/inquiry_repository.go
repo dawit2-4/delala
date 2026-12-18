@@ -34,7 +34,7 @@ func (r *InquiryRepository) FindByID(ctx context.Context, id uuid.UUID) (*entiti
 }
 
 const inquiryDetailedColumns = `
-	i.id, i.property_id, p.title, i.user_id, u.full_name, u.phone_number,
+	i.id, i.property_id, p.title, i.user_id, u.full_name, COALESCE(u.phone_number, ''),
 	i.message, i.status, i.created_at, i.updated_at`
 
 func scanDetailedInquiries(rows pgx.Rows) ([]dtos.InquiryDTO, error) {

@@ -27,7 +27,7 @@ func NewUserRepository(pool *pgxpool.Pool) *UserRepository {
 
 func (r *UserRepository) FindByID(ctx context.Context, id uuid.UUID) (*entities.User, error) {
 	query := `
-		SELECT id, full_name, phone_number, email, password_hash, role, is_active, email_verified, created_at, updated_at
+		SELECT id, full_name, phone_number, email, password_hash, google_subject, role, is_active, email_verified, created_at, updated_at
 		FROM users WHERE id = $1
 	`
 	row := r.pool.QueryRow(ctx, query, id)
@@ -36,7 +36,7 @@ func (r *UserRepository) FindByID(ctx context.Context, id uuid.UUID) (*entities.
 
 func (r *UserRepository) FindByPhoneNumber(ctx context.Context, phone valueobjects.PhoneNumber) (*entities.User, error) {
 	query := `
-		SELECT id, full_name, phone_number, email, password_hash, role, is_active, email_verified, created_at, updated_at
+		SELECT id, full_name, phone_number, email, password_hash, google_subject, role, is_active, email_verified, created_at, updated_at
 		FROM users WHERE phone_number = $1
 	`
 	row := r.pool.QueryRow(ctx, query, phone.Value())
@@ -45,16 +45,25 @@ func (r *UserRepository) FindByPhoneNumber(ctx context.Context, phone valueobjec
 
 func (r *UserRepository) FindByEmail(ctx context.Context, email valueobjects.Email) (*entities.User, error) {
 	query := `
-		SELECT id, full_name, phone_number, email, password_hash, role, is_active, email_verified, created_at, updated_at
+		SELECT id, full_name, phone_number, email, password_hash, google_subject, role, is_active, email_verified, created_at, updated_at
 		FROM users WHERE email = $1
 	`
 	row := r.pool.QueryRow(ctx, query, email.Value())
 	return r.scanUser(row)
 }
 
+func (r *UserRepository) FindByGoogleSubject(ctx context.Context, subject string) (*entities.User, error) {
+	query := `
+		SELECT id, full_name, phone_number, email, password_hash, google_subject, role, is_active, email_verified, created_at, updated_at
+		FROM users WHERE google_subject = $1
+	`
+	row := r.pool.QueryRow(ctx, query, subject)
+	return r.scanUser(row)
+}
+
 func (r *UserRepository) FindByRole(ctx context.Context, role enums.UserRole) ([]*entities.User, error) {
 	query := `
-		SELECT id, full_name, phone_number, email, password_hash, role, is_active, email_verified, created_at, updated_at
+		SELECT id, full_name, phone_number, email, password_hash, google_subject, role, is_active, email_verified, created_at, updated_at
 		FROM users WHERE role = $1 ORDER BY created_at DESC
 	`
 	rows, err := r.pool.Query(ctx, query, role.String())
@@ -68,7 +77,7 @@ func (r *UserRepository) FindByRole(ctx context.Context, role enums.UserRole) ([
 
 func (r *UserRepository) FindAll(ctx context.Context, limit, offset int) ([]*entities.User, error) {
 	query := `
-		SELECT id, full_name, phone_number, email, password_hash, role, is_active, email_verified, created_at, updated_at
+		SELECT id, full_name, phone_number, email, password_hash, google_subject, role, is_active, email_verified, created_at, updated_at
 		FROM users ORDER BY created_at DESC LIMIT $1 OFFSET $2
 	`
 	rows, err := r.pool.Query(ctx, query, limit, offset)
@@ -89,12 +98,12 @@ func (r *UserRepository) CountByRole(ctx context.Context, role enums.UserRole) (
 
 func (r *UserRepository) Save(ctx context.Context, user *entities.User) error {
 	query := `
-		INSERT INTO users (id, full_name, phone_number, email, password_hash, role, is_active, email_verified, created_at, updated_at)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+		INSERT INTO users (id, full_name, phone_number, email, password_hash, google_subject, role, is_active, email_verified, created_at, updated_at)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
 	`
 	_, err := r.pool.Exec(ctx, query,
-		user.ID, user.FullName, user.PhoneNumber.Value(),
-		emailValue(user), user.PasswordHash, user.Role.String(),
+		user.ID, user.FullName, phoneValue(user),
+		emailValue(user), passwordHashValue(user), user.GoogleSubject, user.Role.String(),
 		user.IsActive, user.EmailVerified, user.CreatedAt, user.UpdatedAt,
 	)
 	if err != nil {
@@ -107,12 +116,12 @@ func (r *UserRepository) Save(ctx context.Context, user *entities.User) error {
 func (r *UserRepository) Update(ctx context.Context, user *entities.User) error {
 	query := `
 		UPDATE users SET full_name = $2, phone_number = $3, email = $4,
-			password_hash = $5, role = $6, is_active = $7, email_verified = $8, updated_at = $9
+			password_hash = $5, google_subject = $6, role = $7, is_active = $8, email_verified = $9, updated_at = $10
 		WHERE id = $1
 	`
 	_, err := r.pool.Exec(ctx, query,
-		user.ID, user.FullName, user.PhoneNumber.Value(),
-		emailValue(user), user.PasswordHash, user.Role.String(),
+		user.ID, user.FullName, phoneValue(user),
+		emailValue(user), passwordHashValue(user), user.GoogleSubject, user.Role.String(),
 		user.IsActive, user.EmailVerified, user.UpdatedAt,
 	)
 	if err != nil {
@@ -151,7 +160,7 @@ func (r *UserRepository) CountAll(ctx context.Context) (int64, error) {
 
 func (r *UserRepository) GetRecent(ctx context.Context, limit int) ([]dtos.TripleString, error) {
 	query := `
-		SELECT id, full_name, phone_number
+		SELECT id, full_name, COALESCE(phone_number, '')
 		FROM users ORDER BY created_at DESC LIMIT $1
 	`
 	rows, err := r.pool.Query(ctx, query, limit)
@@ -176,6 +185,22 @@ func (r *UserRepository) GetRecent(ctx context.Context, limit int) ([]dtos.Tripl
 	return users, rows.Err()
 }
 
+// phoneValue/passwordHashValue map empty (Google-only account) to SQL NULL.
+func phoneValue(user *entities.User) *string {
+	if user.PhoneNumber.Value() == "" {
+		return nil
+	}
+	value := user.PhoneNumber.Value()
+	return &value
+}
+
+func passwordHashValue(user *entities.User) *string {
+	if user.PasswordHash == "" {
+		return nil
+	}
+	return &user.PasswordHash
+}
+
 func emailValue(user *entities.User) *string {
 	if user.Email == nil {
 		return nil
@@ -186,13 +211,12 @@ func emailValue(user *entities.User) *string {
 
 func (r *UserRepository) scanUser(row pgx.Row) (*entities.User, error) {
 	var user entities.User
-	var email sql.NullString
-	var phoneStr string
+	var email, phoneStr, passwordHash, googleSubject sql.NullString
 	var roleStr string
 
 	err := row.Scan(
 		&user.ID, &user.FullName, &phoneStr, &email,
-		&user.PasswordHash, &roleStr, &user.IsActive, &user.EmailVerified,
+		&passwordHash, &googleSubject, &roleStr, &user.IsActive, &user.EmailVerified,
 		&user.CreatedAt, &user.UpdatedAt,
 	)
 	if err != nil {
@@ -202,11 +226,20 @@ func (r *UserRepository) scanUser(row pgx.Row) (*entities.User, error) {
 		return nil, err
 	}
 
-	phone, err := valueobjects.NewPhoneNumber(phoneStr)
-	if err != nil {
-		return nil, fmt.Errorf("invalid phone number in database: %w", err)
+	if phoneStr.Valid && phoneStr.String != "" {
+		phone, err := valueobjects.NewPhoneNumber(phoneStr.String)
+		if err != nil {
+			return nil, fmt.Errorf("invalid phone number in database: %w", err)
+		}
+		user.PhoneNumber = phone
 	}
-	user.PhoneNumber = phone
+	if passwordHash.Valid {
+		user.PasswordHash = passwordHash.String
+	}
+	if googleSubject.Valid && googleSubject.String != "" {
+		subject := googleSubject.String
+		user.GoogleSubject = &subject
+	}
 
 	if email.Valid {
 		e, err := valueobjects.NewEmail(email.String)

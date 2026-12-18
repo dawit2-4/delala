@@ -13,11 +13,30 @@ import (
 )
 
 type AuthHandler struct {
-	authService ports.AuthService
+	authService   ports.AuthService
+	googleClient  ports.GoogleOAuthClient
+	frontendURL   string
+	secureCookies bool
 }
 
-func NewAuthHandler(authService ports.AuthService) *AuthHandler {
-	return &AuthHandler{authService: authService}
+// AuthHandlerOptions carries Google-login wiring. A nil/unconfigured
+// GoogleClient disables the Google endpoints (providers reports false).
+type AuthHandlerOptions struct {
+	GoogleClient  ports.GoogleOAuthClient
+	FrontendURL   string
+	SecureCookies bool
+}
+
+func NewAuthHandler(authService ports.AuthService, options ...AuthHandlerOptions) *AuthHandler {
+	h := &AuthHandler{authService: authService, frontendURL: "http://localhost:3000"}
+	if len(options) > 0 {
+		h.googleClient = options[0].GoogleClient
+		if options[0].FrontendURL != "" {
+			h.frontendURL = options[0].FrontendURL
+		}
+		h.secureCookies = options[0].SecureCookies
+	}
+	return h
 }
 
 func (h *AuthHandler) Register(c *gin.Context) {
@@ -129,7 +148,8 @@ func (h *AuthHandler) GetCurrentUser(c *gin.Context) {
 	c.JSON(http.StatusOK, dtos.MeResponse{
 		ID: info.ID, FullName: info.FullName, PhoneNumber: info.PhoneNumber,
 		Email: info.Email, Role: info.Role, IsActive: info.IsActive,
-		EmailVerified: info.EmailVerified, CreatedAt: info.CreatedAt,
+		EmailVerified: info.EmailVerified, HasPassword: info.HasPassword,
+		GoogleLinked: info.GoogleLinked, CreatedAt: info.CreatedAt,
 	})
 }
 
@@ -247,6 +267,8 @@ func toUserInfo(user *entities.User) dtos.UserInfo {
 		Role:          user.Role.String(),
 		IsActive:      user.IsActive,
 		EmailVerified: user.EmailVerified,
+		HasPassword:   user.PasswordHash != "",
+		GoogleLinked:  user.GoogleSubject != nil,
 		CreatedAt:     user.CreatedAt.UTC().Format("2006-01-02T15:04:05Z"),
 	}
 }

@@ -12,6 +12,7 @@ import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Skeleton } from '@/components/ui/skeleton';
 import { propertyTypeLabel, formatEtbCompact, formatDate } from '@/lib/format';
+import { useAuth } from '@/lib/auth-context';
 
 const STEPS = [
   { icon: Search, title: 'Discover a property', text: 'Browse verified listings with real photos, videos, and clear ETB prices.' },
@@ -28,6 +29,7 @@ const WHY = [
 ];
 
 export default function HomePage() {
+  const { user, loading: authLoading } = useAuth();
   const [featured, setFeatured] = useState<Property[]>([]);
   const [recent, setRecent] = useState<Property[]>([]);
   const [observations, setObservations] = useState<MarketObservation[]>([]);
@@ -249,21 +251,57 @@ export default function HomePage() {
         )}
       </section>
 
-      {/* CTA */}
+      {/* CTA: create-account prompt only for logged-out visitors. */}
       <section className="mx-auto max-w-6xl px-4 pb-16">
         <div className="relative overflow-hidden rounded-3xl bg-primary px-6 py-12 text-center text-primary-foreground sm:px-12">
-          <h2 className="text-2xl font-bold sm:text-3xl">Ready to meet your next home?</h2>
-          <p className="mx-auto mt-2 max-w-md text-sm text-white/90">
-            Create a free account to unlock broker contacts, save favorites, and join the price-guessing game.
-          </p>
-          <div className="mt-6 flex flex-wrap justify-center gap-3">
-            <Button asChild size="lg" className="bg-white text-primary hover:bg-white/90">
-              <Link href="/register">Create free account</Link>
-            </Button>
-            <Button asChild size="lg" variant="outline" className="border-white/40 bg-transparent text-white hover:bg-white/10 hover:text-white">
-              <Link href="/properties">Browse properties</Link>
-            </Button>
-          </div>
+          {authLoading ? (
+            <div className="mx-auto h-36 max-w-md animate-pulse rounded-2xl bg-white/10" aria-hidden />
+          ) : user ? (
+            <>
+              <h2 className="text-2xl font-bold sm:text-3xl">
+                Welcome back, {user.fullName.split(' ')[0]}
+              </h2>
+              <p className="mx-auto mt-2 max-w-md text-sm text-white/90">
+                {user.role === 'CUSTOMER'
+                  ? 'Pick up where you left off — browse new listings, revisit your favorites, or play today\u2019s price-guessing game.'
+                  : 'Your listings, inquiries, and analytics are waiting in the dashboard.'}
+              </p>
+              <div className="mt-6 flex flex-wrap justify-center gap-3">
+                {user.role === 'CUSTOMER' ? (
+                  <>
+                    <Button asChild size="lg" className="bg-white text-primary hover:bg-white/90">
+                      <Link href="/account">Favorites &amp; inquiries</Link>
+                    </Button>
+                    <Button asChild size="lg" variant="outline" className="border-white/40 bg-transparent text-white hover:bg-white/10 hover:text-white">
+                      <Link href="/game">Play the price game</Link>
+                    </Button>
+                  </>
+                ) : (
+                  <Button asChild size="lg" className="bg-white text-primary hover:bg-white/90">
+                    <Link href="/dashboard">Open dashboard</Link>
+                  </Button>
+                )}
+                <Button asChild size="lg" variant="outline" className="border-white/40 bg-transparent text-white hover:bg-white/10 hover:text-white">
+                  <Link href="/properties">Browse properties</Link>
+                </Button>
+              </div>
+            </>
+          ) : (
+            <>
+              <h2 className="text-2xl font-bold sm:text-3xl">Ready to meet your next home?</h2>
+              <p className="mx-auto mt-2 max-w-md text-sm text-white/90">
+                Create a free account to unlock broker contacts, save favorites, and join the price-guessing game.
+              </p>
+              <div className="mt-6 flex flex-wrap justify-center gap-3">
+                <Button asChild size="lg" className="bg-white text-primary hover:bg-white/90">
+                  <Link href="/register">Create free account</Link>
+                </Button>
+                <Button asChild size="lg" variant="outline" className="border-white/40 bg-transparent text-white hover:bg-white/10 hover:text-white">
+                  <Link href="/properties">Browse properties</Link>
+                </Button>
+              </div>
+            </>
+          )}
         </div>
       </section>
     </div>

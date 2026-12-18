@@ -183,7 +183,7 @@ function mapProperty(b: BackendProperty): Property {
 
 interface BackendUser {
   id: string; fullName: string; phoneNumber: string; email?: string | null;
-  role: string; createdAt: string;
+  role: string; createdAt: string; hasPassword?: boolean; googleLinked?: boolean;
 }
 
 function mapUser(b: BackendUser): User {
@@ -195,6 +195,8 @@ function mapUser(b: BackendUser): User {
     role: b.role === 'DELALA' ? 'BROKER' : (b.role as User['role']),
     createdAt: b.createdAt,
     isDemo: false,
+    hasPassword: b.hasPassword ?? true,
+    googleLinked: b.googleLinked ?? false,
   };
 }
 
@@ -439,6 +441,26 @@ export const authApi = {
       method: 'POST',
       body: JSON.stringify({ userId, code }),
     });
+  },
+
+  /** Which login providers the backend has configured (no secrets). */
+  async providers(): Promise<{ google: boolean }> {
+    return apiFetch<{ google: boolean }>('/auth/providers');
+  },
+
+  /** Full-page redirect target that starts the Google OAuth flow. */
+  googleStartUrl(next = '/'): string {
+    return `${API_BASE_URL}/auth/google/start?next=${encodeURIComponent(next)}`;
+  },
+
+  /** Swap the one-time code from the Google callback for Delala tokens. */
+  async googleExchange(code: string): Promise<User> {
+    const data = await apiFetch<{ accessToken: string; refreshToken: string; user: BackendUser }>(
+      '/auth/google/exchange',
+      { method: 'POST', body: JSON.stringify({ code }) },
+    );
+    setTokens(data.accessToken, data.refreshToken);
+    return mapUser(data.user);
   },
 
   async resendVerification(userId: string): Promise<void> {

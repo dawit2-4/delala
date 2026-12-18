@@ -113,6 +113,9 @@ func (s *AuthService) RegisterCustomer(ctx context.Context, req dtos.RegisterReq
 		email = &e
 	}
 
+	if err := ValidateStrongPassword(req.Password); err != nil {
+		return nil, err
+	}
 	passwordHash, err := s.passwordHasher.Hash(req.Password)
 	if err != nil {
 		return nil, errors.NewDatabaseError("failed to hash password", err)
@@ -180,6 +183,12 @@ func (s *AuthService) Login(ctx context.Context, req dtos.LoginRequest, ipAddres
 	if user == nil {
 		// Spend comparable time hashing so unknown numbers are not
 		// distinguishable by timing.
+		_, _ = s.passwordHasher.Hash(req.Password)
+		return nil, errors.NewAuthenticationError("invalid credentials")
+	}
+	if user.PasswordHash == "" {
+		// Google-only account: no password to check. Spend comparable
+		// time hashing and fail with the same generic message.
 		_, _ = s.passwordHasher.Hash(req.Password)
 		return nil, errors.NewAuthenticationError("invalid credentials")
 	}
@@ -300,11 +309,16 @@ func (s *AuthService) ChangePassword(ctx context.Context, userID uuid.UUID, req 
 	if user == nil {
 		return errors.NewNotFoundError("user not found")
 	}
-	if !s.passwordHasher.Verify(req.CurrentPassword, user.PasswordHash) {
+	if user.PasswordHash != "" && !s.passwordHasher.Verify(req.CurrentPassword, user.PasswordHash) {
 		return errors.NewAuthenticationError("current password is incorrect")
 	}
-	if req.NewPassword == req.CurrentPassword {
+	// A Google-only account (no password yet) may set its first password
+	// from an authenticated session without a current password.
+	if user.PasswordHash != "" && req.NewPassword == req.CurrentPassword {
 		return errors.NewValidationError("new password must differ from current password")
+	}
+	if err := ValidateStrongPassword(req.NewPassword); err != nil {
+		return err
 	}
 	newHash, err := s.passwordHasher.Hash(req.NewPassword)
 	if err != nil {
@@ -383,6 +397,9 @@ func (s *AuthService) ResetPassword(ctx context.Context, req dtos.ResetPasswordR
 	}
 	if user == nil {
 		return errors.NewValidationError("invalid or expired reset code")
+	}
+	if err := ValidateStrongPassword(req.NewPassword); err != nil {
+		return err
 	}
 	if err := s.verifyCode(ctx, user.ID, codePurposePasswordReset, req.Code); err != nil {
 		return err

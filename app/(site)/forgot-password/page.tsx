@@ -1,10 +1,13 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { KeyRound, Loader2 } from 'lucide-react';
 import { authApi } from '@/lib/api';
+import { useAuth } from '@/lib/auth-context';
+import { PasswordField } from '@/components/auth/password-field';
+import { isStrongPassword, STRONG_PASSWORD_MESSAGE } from '@/lib/password';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -12,6 +15,12 @@ import { toast } from 'sonner';
 
 export default function ForgotPasswordPage() {
   const router = useRouter();
+  const { user, loading: authLoading } = useAuth();
+
+  // Already logged in: password changes live on the account page.
+  useEffect(() => {
+    if (!authLoading && user) router.replace('/account');
+  }, [authLoading, user, router]);
   const [phone, setPhone] = useState('');
   const [code, setCode] = useState('');
   const [newPassword, setNewPassword] = useState('');
@@ -36,8 +45,12 @@ export default function ForgotPasswordPage() {
   }
 
   async function reset() {
-    if (!code.trim() || newPassword.length < 8) {
-      toast.error('Enter the code and a new password of at least 8 characters.');
+    if (!code.trim()) {
+      toast.error('Enter the reset code you received.');
+      return;
+    }
+    if (!isStrongPassword(newPassword)) {
+      toast.error(STRONG_PASSWORD_MESSAGE);
       return;
     }
     setSubmitting(true);
@@ -50,6 +63,14 @@ export default function ForgotPasswordPage() {
     } finally {
       setSubmitting(false);
     }
+  }
+
+  if (authLoading || user) {
+    return (
+      <div className="mx-auto flex min-h-[70vh] max-w-md items-center justify-center px-4 py-12">
+        <Loader2 className="h-8 w-8 animate-spin text-primary" />
+      </div>
+    );
   }
 
   return (
@@ -80,8 +101,7 @@ export default function ForgotPasswordPage() {
               </div>
               <div className="space-y-1.5">
                 <Label>New password</Label>
-                <Input type="password" placeholder="At least 8 characters" value={newPassword}
-                  onChange={(e) => setNewPassword(e.target.value)} />
+                <PasswordField value={newPassword} onChange={setNewPassword} showStrength />
               </div>
             </>
           )}

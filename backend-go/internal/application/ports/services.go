@@ -65,6 +65,26 @@ type AuthResult struct {
 	User         *entities.User
 }
 
+// GoogleIdentity is the verified identity from a Google ID token.
+// EmailVerified must be true before any account linking/creation.
+type GoogleIdentity struct {
+	Subject       string
+	Email         string
+	EmailVerified bool
+	FullName      string
+}
+
+// GoogleOAuthClient abstracts Google's OAuth endpoints so tests can mock
+// the token exchange and JWKS verification.
+type GoogleOAuthClient interface {
+	Configured() bool
+	// AuthURL builds the Google consent URL (state + PKCE challenge).
+	AuthURL(state, codeChallenge string) string
+	// ExchangeAndVerify swaps the authorization code for tokens and
+	// verifies the ID token signature/claims, returning the identity.
+	ExchangeAndVerify(ctx context.Context, code, codeVerifier string) (*GoogleIdentity, error)
+}
+
 // AuthService interface
 type AuthService interface {
 	RegisterCustomer(ctx context.Context, req dtos.RegisterRequest, ipAddress, userAgent string) (*AuthResult, error)
@@ -77,6 +97,13 @@ type AuthService interface {
 	ResetPassword(ctx context.Context, req dtos.ResetPasswordRequest) error
 	VerifyEmail(ctx context.Context, req dtos.VerifyEmailRequest) error
 	ResendVerification(ctx context.Context, req dtos.ResendVerificationRequest) error
+	// LoginWithGoogle finds/links/creates the account for a verified
+	// Google identity and issues Delala tokens.
+	LoginWithGoogle(ctx context.Context, identity *GoogleIdentity, ipAddress, userAgent string) (*AuthResult, error)
+	// CreateGoogleExchangeCode mints a short-lived single-use code the
+	// frontend swaps for tokens (keeps tokens out of redirect URLs).
+	CreateGoogleExchangeCode(ctx context.Context, userID uuid.UUID) (string, error)
+	ExchangeGoogleCode(ctx context.Context, code string) (*AuthResult, error)
 }
 
 // PropertyWithMedia represents a property with its media and features

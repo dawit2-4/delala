@@ -1,6 +1,6 @@
 'use client';
 
-import { Suspense, useState } from 'react';
+import { Suspense, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useForm } from 'react-hook-form';
@@ -8,6 +8,8 @@ import { z } from 'zod';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { KeyRound, Loader2 } from 'lucide-react';
 import { useAuth } from '@/lib/auth-context';
+import { GoogleButton } from '@/components/auth/google-button';
+import { PasswordField } from '@/components/auth/password-field';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from '@/components/ui/form';
@@ -27,8 +29,22 @@ function LoginForm() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const next = searchParams.get('next') ?? '/';
-  const { login } = useAuth();
+  const { user, loading: authLoading, login } = useAuth();
   const [submitting, setSubmitting] = useState(false);
+
+  // Already logged in: no login card — go to the target instead.
+  useEffect(() => {
+    if (!authLoading && user) router.replace(next);
+  }, [authLoading, user, next, router]);
+  const googleError = searchParams.get('error');
+  const googleErrorMessage =
+    googleError === 'google_cancelled'
+      ? 'Google sign-in was cancelled.'
+      : googleError === 'google_not_configured'
+        ? 'Google sign-in is not available right now.'
+        : googleError
+          ? 'Google sign-in failed. Please try again.'
+          : null;
 
   const form = useForm<LoginValues>({
     resolver: zodResolver(loginSchema),
@@ -48,6 +64,14 @@ function LoginForm() {
     } finally {
       setSubmitting(false);
     }
+  }
+
+  if (authLoading || user) {
+    return (
+      <div className="mx-auto flex min-h-[70vh] max-w-md items-center justify-center px-4 py-12">
+        <Loader2 className="h-8 w-8 animate-spin text-primary" />
+      </div>
+    );
   }
 
   return (
@@ -84,7 +108,12 @@ function LoginForm() {
                 <FormItem>
                   <FormLabel>Password</FormLabel>
                   <FormControl>
-                    <Input type="password" placeholder="Your password" {...field} />
+                    <PasswordField
+                      value={field.value}
+                      onChange={field.onChange}
+                      placeholder="Your password"
+                      autoComplete="current-password"
+                    />
                   </FormControl>
                   <FormMessage />
                 </FormItem>
@@ -95,6 +124,14 @@ function LoginForm() {
             </Button>
           </form>
         </Form>
+        {googleErrorMessage && (
+          <p className="mt-4 rounded-lg bg-destructive/10 px-3 py-2 text-center text-sm text-destructive">
+            {googleErrorMessage}
+          </p>
+        )}
+        <div className="mt-4">
+          <GoogleButton next={next} />
+        </div>
         <p className="mt-5 text-center text-sm text-muted-foreground">
           New to Delala?{' '}
           <Link href={`/register?next=${encodeURIComponent(next)}`} className="font-semibold text-primary hover:underline">

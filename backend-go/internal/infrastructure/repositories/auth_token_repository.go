@@ -66,6 +66,31 @@ func (r *AuthCodeRepository) FindLatestUnused(ctx context.Context, userID uuid.U
 	return &code, nil
 }
 
+// FindUnusedByHash resolves a presented code without knowing the user
+// (Google exchange codes). Only the hash is ever stored/compared.
+func (r *AuthCodeRepository) FindUnusedByHash(ctx context.Context, purpose, codeHash string) (*entities.AuthCode, error) {
+	var code entities.AuthCode
+	var usedAt sql.NullTime
+	err := r.pool.QueryRow(ctx,
+		`SELECT id, user_id, purpose, code_hash, expires_at, used_at, attempts, created_at
+		 FROM auth_codes
+		 WHERE purpose = $1 AND code_hash = $2 AND used_at IS NULL
+		 ORDER BY created_at DESC LIMIT 1`,
+		purpose, codeHash).Scan(
+		&code.ID, &code.UserID, &code.Purpose, &code.CodeHash,
+		&code.ExpiresAt, &usedAt, &code.Attempts, &code.CreatedAt)
+	if err != nil {
+		if err == pgx.ErrNoRows {
+			return nil, nil
+		}
+		return nil, err
+	}
+	if usedAt.Valid {
+		code.UsedAt = &usedAt.Time
+	}
+	return &code, nil
+}
+
 func (r *AuthCodeRepository) MarkUsed(ctx context.Context, id uuid.UUID) error {
 	_, err := r.pool.Exec(ctx,
 		`UPDATE auth_codes SET used_at = NOW() WHERE id = $1 AND used_at IS NULL`, id)

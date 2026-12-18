@@ -27,7 +27,7 @@ const NAV = [
 export function Header() {
   const pathname = usePathname();
   const router = useRouter();
-  const { user, logout } = useAuth();
+  const { user, loading: authLoading, logout } = useAuth();
   const [mobileOpen, setMobileOpen] = useState(false);
 
   async function handleLogout() {
@@ -63,7 +63,11 @@ export function Header() {
         </nav>
 
         <div className="flex items-center gap-2">
-          {user ? (
+          {authLoading ? (
+            // Reserve the space without flashing Login/Register at a
+            // user who is already signed in.
+            <span className="h-10 w-28 animate-pulse rounded-lg bg-secondary" aria-hidden />
+          ) : user ? (
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
                 <Button variant="outline" className="gap-2 border-border">

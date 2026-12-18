@@ -32,8 +32,19 @@ func (m *MockUserRepository) FindByID(ctx context.Context, id uuid.UUID) (*entit
 }
 
 func (m *MockUserRepository) FindByPhoneNumber(ctx context.Context, phone valueobjects.PhoneNumber) (*entities.User, error) {
-	if user, ok := m.users[phone.Value()]; ok {
-		return user, nil
+	for _, user := range m.users {
+		if user.PhoneNumber.Value() == phone.Value() && phone.Value() != "" {
+			return user, nil
+		}
+	}
+	return nil, nil
+}
+
+func (m *MockUserRepository) FindByGoogleSubject(ctx context.Context, subject string) (*entities.User, error) {
+	for _, user := range m.users {
+		if user.GoogleSubject != nil && *user.GoogleSubject == subject {
+			return user, nil
+		}
 	}
 	return nil, nil
 }
@@ -87,12 +98,12 @@ func (m *MockUserRepository) CountAll(ctx context.Context) (int64, error) {
 }
 
 func (m *MockUserRepository) Save(ctx context.Context, user *entities.User) error {
-	m.users[user.PhoneNumber.Value()] = user
+	m.users[user.ID.String()] = user
 	return nil
 }
 
 func (m *MockUserRepository) Update(ctx context.Context, user *entities.User) error {
-	m.users[user.PhoneNumber.Value()] = user
+	m.users[user.ID.String()] = user
 	return nil
 }
 
@@ -107,8 +118,8 @@ func (m *MockUserRepository) DeleteByID(ctx context.Context, id uuid.UUID) error
 }
 
 func (m *MockUserRepository) ExistsByPhoneNumber(ctx context.Context, phone valueobjects.PhoneNumber) (bool, error) {
-	_, ok := m.users[phone.Value()]
-	return ok, nil
+	user, err := m.FindByPhoneNumber(ctx, phone)
+	return user != nil, err
 }
 
 func (m *MockUserRepository) ExistsByEmail(ctx context.Context, email valueobjects.Email) (bool, error) {
@@ -448,6 +459,16 @@ func (m *MockAuthCodeRepository) FindLatestUnused(ctx context.Context, userID uu
 	for i := len(m.codes) - 1; i >= 0; i-- {
 		code := m.codes[i]
 		if code.UserID == userID && code.Purpose == purpose && code.UsedAt == nil {
+			return code, nil
+		}
+	}
+	return nil, nil
+}
+
+func (m *MockAuthCodeRepository) FindUnusedByHash(ctx context.Context, purpose, codeHash string) (*entities.AuthCode, error) {
+	for i := len(m.codes) - 1; i >= 0; i-- {
+		code := m.codes[i]
+		if code.Purpose == purpose && code.CodeHash == codeHash && code.UsedAt == nil {
 			return code, nil
 		}
 	}

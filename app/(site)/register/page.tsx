@@ -1,6 +1,6 @@
 'use client';
 
-import { Suspense, useState } from 'react';
+import { Suspense, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useForm } from 'react-hook-form';
@@ -8,6 +8,9 @@ import { z } from 'zod';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { Loader2, UserPlus } from 'lucide-react';
 import { useAuth } from '@/lib/auth-context';
+import { GoogleButton } from '@/components/auth/google-button';
+import { PasswordField } from '@/components/auth/password-field';
+import { isStrongPassword, STRONG_PASSWORD_MESSAGE } from '@/lib/password';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from '@/components/ui/form';
@@ -21,7 +24,7 @@ const registerSchema = z
       .min(10, 'Enter a valid Ethiopian phone number')
       .regex(/^(\+251|0)9\d{8}$/, 'Use format +2519XXXXXXXX or 09XXXXXXXX'),
     email: z.string().email('Enter a valid email').optional().or(z.literal('')),
-    password: z.string().min(8, 'Use at least 8 characters'),
+    password: z.string().refine(isStrongPassword, STRONG_PASSWORD_MESSAGE),
     confirmPassword: z.string(),
     role: z.enum(['CUSTOMER', 'BROKER']).default('CUSTOMER'),
   })
@@ -36,8 +39,13 @@ function RegisterForm() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const next = searchParams.get('next') ?? '/';
-  const { register: registerUser } = useAuth();
+  const { user, loading: authLoading, register: registerUser } = useAuth();
   const [submitting, setSubmitting] = useState(false);
+
+  // Already logged in: no create-account card — go to the target instead.
+  useEffect(() => {
+    if (!authLoading && user) router.replace(next);
+  }, [authLoading, user, next, router]);
 
   const form = useForm<RegisterValues>({
     resolver: zodResolver(registerSchema),
@@ -63,6 +71,14 @@ function RegisterForm() {
     } finally {
       setSubmitting(false);
     }
+  }
+
+  if (authLoading || user) {
+    return (
+      <div className="mx-auto flex min-h-[70vh] max-w-md items-center justify-center px-4 py-12">
+        <Loader2 className="h-8 w-8 animate-spin text-primary" />
+      </div>
+    );
   }
 
   return (
@@ -125,7 +141,7 @@ function RegisterForm() {
                 <FormItem>
                   <FormLabel>Password</FormLabel>
                   <FormControl>
-                    <Input type="password" placeholder="At least 8 characters" {...field} />
+                    <PasswordField value={field.value} onChange={field.onChange} showStrength />
                   </FormControl>
                   <FormMessage />
                 </FormItem>
@@ -138,7 +154,11 @@ function RegisterForm() {
                 <FormItem>
                   <FormLabel>Confirm password</FormLabel>
                   <FormControl>
-                    <Input type="password" placeholder="Repeat your password" {...field} />
+                    <PasswordField
+                      value={field.value}
+                      onChange={field.onChange}
+                      placeholder="Repeat your password"
+                    />
                   </FormControl>
                   <FormMessage />
                 </FormItem>
@@ -168,6 +188,9 @@ function RegisterForm() {
             </Button>
           </form>
         </Form>
+        <div className="mt-4">
+          <GoogleButton next={next} />
+        </div>
         <p className="mt-5 text-center text-sm text-muted-foreground">
           Already registered?{' '}
           <Link href={`/login?next=${encodeURIComponent(next)}`} className="font-semibold text-primary hover:underline">

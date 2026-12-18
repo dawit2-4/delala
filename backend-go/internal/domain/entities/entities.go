@@ -10,11 +10,15 @@ import (
 
 // User represents a user in the system
 type User struct {
-	ID            uuid.UUID
-	FullName      string
-	PhoneNumber   valueobjects.PhoneNumber
-	Email         *valueobjects.Email
-	PasswordHash  string
+	ID          uuid.UUID
+	FullName    string
+	PhoneNumber valueobjects.PhoneNumber
+	Email       *valueobjects.Email
+	// PasswordHash is empty for Google-only accounts (no password set).
+	PasswordHash string
+	// GoogleSubject is Google's stable "sub" claim, nil when not linked.
+	// PhoneNumber is the zero value ("") for Google-only accounts.
+	GoogleSubject *string
 	Role          enums.UserRole
 	IsActive      bool
 	EmailVerified bool
