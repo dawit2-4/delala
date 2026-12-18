@@ -234,7 +234,10 @@ idempotently (restarting never duplicates rows or overwrites edits):
 
 - 3 demo brokers and 1 demo customer (logins below),
 - 10 Addis Ababa listings (9 published/`AVAILABLE`, 2 featured, 1
-  reserved) with features and gradient-placeholder media,
+  reserved) with features, gradient-placeholder media and approximate
+  neighborhood coordinates, so they appear on the browse map (listings
+  seeded before coordinates existed get them backfilled on the next
+  seeded startup, only where both coordinates are still empty),
 - 8 market-insight observations.
 
 Demo logins (phone / password `Demo1234!` for all):

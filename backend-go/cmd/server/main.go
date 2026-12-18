@@ -231,8 +231,8 @@ func seedDemoData(ctx context.Context, cfg *config.AppConfig, deps seed.Deps) {
 	if err != nil {
 		log.Fatalf("Failed to seed demo data: %v", err)
 	}
-	log.Printf("Demo seed ready (created %d users, %d properties, %d market observations; existing demo rows kept)",
-		result.Users, result.Properties, result.Observations)
+	log.Printf("Demo seed ready (created %d users, %d properties, %d market observations, backfilled coordinates on %d existing demo listings; other existing demo rows kept)",
+		result.Users, result.Properties, result.Observations, result.CoordinatesBackfilled)
 }
 
 // seedPrimaryContact creates the platform's primary delala contact from
