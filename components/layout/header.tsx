@@ -42,7 +42,7 @@ export function Header() {
           <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-primary text-primary-foreground">
             <KeyRound className="h-5 w-5" />
           </span>
-          <span className="text-xl font-bold tracking-tight text-primary">Delala</span>
+          <span className="text-xl font-bold tracking-tight text-primary">Menoria</span>
         </Link>
 
         <nav className="hidden items-center gap-1 md:flex">

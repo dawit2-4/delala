@@ -2,7 +2,7 @@ import type { Metadata } from 'next';
 import { MortgageCalculator } from '@/components/calculator/mortgage-calculator';
 
 export const metadata: Metadata = {
-  title: 'Mortgage Calculator — Delala',
+  title: 'Mortgage Calculator — Menoria',
   description:
     'Estimate your monthly mortgage payment in Ethiopian Birr: home price, down payment, interest rate and term.',
 };

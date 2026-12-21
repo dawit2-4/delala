@@ -122,7 +122,7 @@ func (h *AdminHandler) ActivateDelala(c *gin.Context) {
 
 	c.JSON(http.StatusOK, dtos.SuccessResponse{
 		Success: true,
-		Message: "Delala activated successfully",
+		Message: "Broker activated successfully",
 	})
 }
 
@@ -149,7 +149,7 @@ func (h *AdminHandler) DeactivateDelala(c *gin.Context) {
 
 	c.JSON(http.StatusOK, dtos.SuccessResponse{
 		Success: true,
-		Message: "Delala deactivated successfully",
+		Message: "Broker deactivated successfully",
 	})
 }
 

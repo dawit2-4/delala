@@ -86,7 +86,7 @@ export default function AdminPage() {
                 <SelectTrigger className="h-9 w-40"><SelectValue /></SelectTrigger>
                 <SelectContent>
                   <SelectItem value="CUSTOMER">Customer</SelectItem>
-                  <SelectItem value="DELALA">Broker (Delala)</SelectItem>
+                  <SelectItem value="DELALA">Broker</SelectItem>
                   <SelectItem value="SUPER_ADMIN">Super admin</SelectItem>
                 </SelectContent>
               </Select>

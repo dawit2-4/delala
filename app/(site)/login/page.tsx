@@ -133,7 +133,7 @@ function LoginForm() {
           <GoogleButton next={next} />
         </div>
         <p className="mt-5 text-center text-sm text-muted-foreground">
-          New to Delala?{' '}
+          New to Menoria?{' '}
           <Link href={`/register?next=${encodeURIComponent(next)}`} className="font-semibold text-primary hover:underline">
             Create an account
           </Link>
