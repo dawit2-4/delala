@@ -1,4 +1,4 @@
-# Menoria architecture
+# EpraHouses architecture
 
 Brief map of the system as it exists in this repo. For setup instructions
 see the root [README.md](../README.md).

@@ -83,7 +83,7 @@ export default function AdminPage() {
                 <p className="text-xs text-muted-foreground">{u.phone}{u.email ? ` · ${u.email}` : ''} · joined {formatDate(u.createdAt)}</p>
               </div>
               <Select value={u.role} onValueChange={(v) => changeRole(u.id, v as 'CUSTOMER' | 'DELALA' | 'SUPER_ADMIN')}>
-                <SelectTrigger className="h-9 w-40"><SelectValue /></SelectTrigger>
+                <SelectTrigger className="h-11 w-40"><SelectValue /></SelectTrigger>
                 <SelectContent>
                   <SelectItem value="CUSTOMER">Customer</SelectItem>
                   <SelectItem value="DELALA">Broker</SelectItem>

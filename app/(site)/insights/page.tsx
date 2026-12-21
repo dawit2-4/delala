@@ -10,6 +10,8 @@ import { MediaPlaceholder } from '@/components/property/media-placeholder';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { ALL_LOCATIONS } from '@/lib/locations';
+import { LocationCombobox } from '@/components/location/location-combobox';
 import { Textarea } from '@/components/ui/textarea';
 import { Label } from '@/components/ui/label';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui/dialog';
@@ -97,7 +99,7 @@ export default function InsightsPage() {
         <div>
           <h1 className="text-2xl font-bold sm:text-3xl">Market Insights</h1>
           <p className="mt-1 max-w-lg text-sm leading-relaxed text-muted-foreground">
-            Asking-price statistics computed from the listings currently published on Menoria. These are
+            Asking-price statistics computed from the listings currently published on EpraHouses. These are
             <strong className="font-semibold text-foreground"> asking prices, not completed transactions</strong>.
           </p>
         </div>
@@ -216,7 +218,7 @@ export default function InsightsPage() {
           <div className="space-y-4">
             <div className="space-y-1.5">
               <Label>Neighborhood</Label>
-              <Input value={form.neighborhood} onChange={(e) => setForm({ ...form, neighborhood: e.target.value })} placeholder="e.g. Bole" />
+              <LocationCombobox aria-label="Neighborhood" value={form.neighborhood} options={ALL_LOCATIONS} onChange={(neighborhood) => setForm({ ...form, neighborhood })} placeholder="e.g. Bole" />
             </div>
             <div className="space-y-1.5">
               <Label>Title</Label>
@@ -235,7 +237,7 @@ export default function InsightsPage() {
 
       {!isBroker && !loading && (
         <p className="mt-8 flex items-center justify-center gap-1.5 text-xs text-muted-foreground">
-          <Lock className="h-3 w-3" /> Only Menoria admins can publish new observations.
+          <Lock className="h-3 w-3" /> Only EpraHouses admins can publish new observations.
         </p>
       )}
     </div>

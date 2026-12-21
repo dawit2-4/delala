@@ -125,10 +125,12 @@ export default function PropertyDetailPage() {
 
           <PropertySummaryRow property={property} />
 
-          <div>
-            <h2 className="mb-2 text-lg font-semibold">Description</h2>
-            <p className="text-sm leading-relaxed text-muted-foreground sm:text-base">{property.description}</p>
-          </div>
+          {property.description?.trim() && (
+            <div>
+              <h2 className="mb-2 text-lg font-semibold">Description</h2>
+              <p className="text-sm leading-relaxed text-muted-foreground sm:text-base">{property.description}</p>
+            </div>
+          )}
 
           {typeof property.latitude === 'number' && typeof property.longitude === 'number' && (
             <div>
@@ -177,7 +179,7 @@ export default function PropertyDetailPage() {
                   </span>
                   <div>
                     <p className="font-semibold">{contact.fullName}</p>
-                    <p className="text-xs text-muted-foreground">Licensed broker · your Menoria broker</p>
+                    <p className="text-xs text-muted-foreground">Licensed broker · your EpraHouses broker</p>
                   </div>
                 </div>
                 <Separator />

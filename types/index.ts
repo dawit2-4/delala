@@ -65,6 +65,7 @@ export interface PropertyFilters {
   bedrooms?: number;
   bathrooms?: number;
   neighborhood?: string;
+  city?: string;
   sort?: 'newest' | 'price_asc' | 'price_desc';
   status?: PropertyStatus | 'ALL';
 }

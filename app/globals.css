@@ -44,6 +44,14 @@
 }
 
 @layer utilities {
+  /* Smooth momentum scrolling inside dropdowns/sheets/dialogs on mobile,
+     without scroll-chaining to the page behind them. */
+  .scroll-touch {
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    -webkit-overflow-scrolling: touch;
+    touch-action: pan-y;
+  }
   .media-placeholder {
     position: relative;
     overflow: hidden;

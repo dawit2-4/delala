@@ -62,7 +62,7 @@ function RegisterForm() {
         password: values.password,
         role: values.role,
       });
-      toast.success('Account created', { description: 'Welcome to Menoria!' });
+      toast.success('Account created', { description: 'Welcome to EpraHouses!' });
       router.push(next);
     } catch (err) {
       toast.error('Registration failed', {
@@ -173,7 +173,7 @@ function RegisterForm() {
                   <FormControl>
                     <select
                       {...field}
-                      className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
+                      className="flex h-11 min-h-[44px] w-full rounded-md border border-input bg-background px-3 py-2 text-base sm:text-sm"
                     >
                       <option value="CUSTOMER">Customer — looking for a property</option>
                       <option value="BROKER">Broker — listing properties</option>

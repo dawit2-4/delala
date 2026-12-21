@@ -11,9 +11,10 @@ import type {
   LeaderboardEntry,
   TrackingEventType,
 } from '@/types';
+import { ADDIS_NEIGHBORHOODS } from '@/lib/locations';
 
 // ---------------------------------------------------------------------------
-// Menoria API client — talks to the Go backend (backend-go) only.
+// EpraHouses API client — talks to the Go backend (backend-go) only.
 // There is no demo/mock fallback: if the backend is unreachable or returns an
 // error, callers see a real error and render their error state.
 //
@@ -116,7 +117,7 @@ async function apiFetch<T>(path: string, init?: RequestInit, retry = true): Prom
   try {
     res = await fetch(`${API_BASE_URL}${path}`, { ...init, headers });
   } catch {
-    throw new ApiError(0, 'Cannot reach the Menoria server. Check that the backend is running.');
+    throw new ApiError(0, 'Cannot reach the EpraHouses server. Check that the backend is running.');
   }
 
   if (res.status === 401 && retry && accessToken && getRefreshToken() && !path.startsWith('/auth/')) {
@@ -238,6 +239,7 @@ export const propertiesApi = {
     if (filters.bedrooms !== undefined) params.set('bedrooms', String(filters.bedrooms));
     if (filters.bathrooms !== undefined) params.set('bathrooms', String(filters.bathrooms));
     if (filters.neighborhood) params.set('neighborhood', filters.neighborhood);
+    if (filters.city) params.set('city', filters.city);
     if (filters.sort) params.set('sort', filters.sort);
     // Public listing: never ask the backend for unpublished stock. 'ALL' means
     // "no status filter" and the backend defaults to AVAILABLE.
@@ -453,7 +455,7 @@ export const authApi = {
     return `${API_BASE_URL}/auth/google/start?next=${encodeURIComponent(next)}`;
   },
 
-  /** Swap the one-time code from the Google callback for Menoria tokens. */
+  /** Swap the one-time code from the Google callback for EpraHouses tokens. */
   async googleExchange(code: string): Promise<User> {
     const data = await apiFetch<{ accessToken: string; refreshToken: string; user: BackendUser }>(
       '/auth/google/exchange',
@@ -762,12 +764,9 @@ export const adminApi = {
 
 // --- Misc -------------------------------------------------------------------
 
-/** Neighborhoods offered in filters/forms (Addis Ababa areas Menoria serves). */
+/** Addis Ababa neighborhoods offered in filters/forms (see lib/locations). */
 export function listNeighborhoods(): string[] {
-  return [
-    'Ayat', 'Bole', 'Bole Michael', 'CMC', 'Gerji', 'Kazanchis', 'Lebu',
-    'Megenagna', 'Old Airport', 'Piassa', 'Saris', 'Summit', 'Yeka',
-  ];
+  return ADDIS_NEIGHBORHOODS.map((n) => n.name);
 }
 
 export function track(_type: TrackingEventType, _propertyId?: string): void {

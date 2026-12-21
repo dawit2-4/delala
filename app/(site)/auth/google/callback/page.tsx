@@ -34,7 +34,7 @@ function GoogleCallback() {
     }
     loginWithGoogleCode(code)
       .then(() => {
-        toast.success('Welcome to Menoria!');
+        toast.success('Welcome to EpraHouses!');
         router.replace(next);
       })
       .catch((err) => {

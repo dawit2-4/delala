@@ -251,6 +251,11 @@ export function LocationPicker({
     }
     if (markerRef.current) {
       markerRef.current.setLatLng([value.latitude, value.longitude]);
+      // A location pick can jump cities — bring the pin back into view.
+      const center = ctx.map.getCenter();
+      if (Math.abs(center.lat - value.latitude) > 0.05 || Math.abs(center.lng - value.longitude) > 0.05) {
+        ctx.map.setView([value.latitude, value.longitude], Math.max(ctx.map.getZoom(), 13));
+      }
     } else {
       markerRef.current = ctx.L.marker([value.latitude, value.longitude], {
         icon: dotPin(ctx.L),

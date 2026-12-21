@@ -1,6 +1,6 @@
-# Deploying Menoria (Render backend + Vercel frontend)
+# Deploying EpraHouses (Render backend + Vercel frontend)
 
-Menoria is two deployables:
+EpraHouses is two deployables:
 
 | Piece | Host | Why |
 | --- | --- | --- |
@@ -61,7 +61,7 @@ then frontend, then one env-var update on the backend to close the loop.
 
 | Variable | Required? | Where to get it / format |
 | --- | --- | --- |
-| `FRONTEND_URL` | **Yes** (production refuses to start without it) | Exact Vercel origin for CORS, e.g. `https://menoria.vercel.app` — no trailing slash, no path. Vercel not set up yet? Enter `https://placeholder.invalid` now and fix it in step 3. Comma-separate multiple origins (e.g. add a custom domain later). |
+| `FRONTEND_URL` | **Yes** (production refuses to start without it) | Exact Vercel origin for CORS, e.g. `https://eprahouses.vercel.app` — no trailing slash, no path. Vercel not set up yet? Enter `https://placeholder.invalid` now and fix it in step 3. Comma-separate multiple origins (e.g. add a custom domain later). |
 | `PUBLIC_BASE_URL` | Later | `https://delala-api.onrender.com` once the real service URL is known. Only used to make local-upload URLs absolute; unneeded with Cloudinary. |
 | `ADMIN_PHONE` | Recommended | Your phone, Ethiopian format (`+2519XXXXXXXX` or `09XXXXXXXX`). Creates the super-admin on first startup. |
 | `ADMIN_PASSWORD` | With `ADMIN_PHONE` | At least 12 characters, unique to production. |
@@ -98,7 +98,7 @@ startup with a clear log message instead of running insecurely.
    `NEXT_PUBLIC_*` values are baked into the browser bundle **at build
    time**. Changing this later requires a redeploy; editing it in the
    dashboard alone changes nothing on the live site.
-5. **Deploy**. Note the production URL, e.g. `https://menoria.vercel.app`.
+5. **Deploy**. Note the production URL, e.g. `https://eprahouses.vercel.app`.
 
 ## 3. Close the loop
 

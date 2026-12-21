@@ -5,7 +5,10 @@ import 'leaflet/dist/leaflet.css';
 import { useEffect, useState } from 'react';
 import { Plus, Pencil, Archive, Loader2, Building2 } from 'lucide-react';
 import type { Property, PropertyType, PropertyStatus } from '@/types';
-import { propertiesApi, listNeighborhoods } from '@/lib/api';
+import { propertiesApi } from '@/lib/api';
+import { ADDIS_NEIGHBORHOODS, ETHIOPIAN_CITIES, type LocationOption } from '@/lib/locations';
+import { LocationCombobox } from '@/components/location/location-combobox';
+import { PriceInput } from '@/components/ui/price-input';
 import { PropertyCard } from '@/components/property/property-card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -23,7 +26,8 @@ import { LocationPicker } from '@/components/map/property-map';
 const EMPTY_FORM = {
   title: '',
   description: '',
-  priceEtb: '',
+  priceEtb: null as number | null,
+  city: 'Addis Ababa',
   neighborhood: 'Bole',
   propertyType: 'HOUSE' as PropertyType,
   status: 'INACTIVE' as PropertyStatus,
@@ -45,7 +49,6 @@ export default function DashboardPropertiesPage() {
   const [form, setForm] = useState(EMPTY_FORM);
   const [imageUrl, setImageUrl] = useState('');
   const [imageFile, setImageFile] = useState<File | null>(null);
-  const neighborhoods = listNeighborhoods();
 
   async function load() {
     setLoading(true);
@@ -73,7 +76,8 @@ export default function DashboardPropertiesPage() {
     setForm({
       title: p.title,
       description: p.description,
-      priceEtb: String(p.priceEtb),
+      priceEtb: p.priceEtb,
+      city: p.city || 'Addis Ababa',
       neighborhood: p.neighborhood,
       propertyType: p.propertyType,
       status: p.status,
@@ -89,11 +93,15 @@ export default function DashboardPropertiesPage() {
   }
 
   async function save() {
-    const price = Number(form.priceEtb.replace(/[^\d]/g, ''));
-    if (form.title.trim().length < 5 || !price || form.description.trim().length < 20 || !(Number(form.areaSqm) > 0)) {
-      toast.error('Title (5+ chars), description (20+ chars), price and area are required.');
+    const price = form.priceEtb ?? 0;
+    if (form.title.trim().length < 5 || !price || !(Number(form.areaSqm) > 0)) {
+      toast.error('Title (5+ chars), price and area are required. Description is optional.');
       return;
     }
+    const city = form.city.trim() || 'Addis Ababa';
+    // Neighborhood is optional in the form; fall back to the city name so
+    // listings outside Addis Ababa still carry a place label.
+    const neighborhood = form.neighborhood.trim() || city;
     const hasLat = form.latitude.trim() !== '';
     const hasLng = form.longitude.trim() !== '';
     const latitude = hasLat ? Number(form.latitude) : null;
@@ -114,8 +122,9 @@ export default function DashboardPropertiesPage() {
       title: form.title.trim(),
       description: form.description.trim(),
       priceEtb: price,
-      city: 'Addis Ababa',
-      neighborhood: form.neighborhood,
+      city,
+      neighborhood,
+      location: neighborhood === city ? city : `${neighborhood}, ${city}`,
       propertyType: form.propertyType,
       status: form.status,
       bedrooms: Number(form.bedrooms) || 0,
@@ -152,6 +161,16 @@ export default function DashboardPropertiesPage() {
     } finally {
       setSaving(false);
     }
+  }
+
+  // Picking a known city/neighborhood prefills an approximate map pin;
+  // the broker can still drag/click the map to adjust, or clear it.
+  function applyLocationPin(option: LocationOption) {
+    setForm((f) => ({
+      ...f,
+      latitude: option.latitude.toFixed(6),
+      longitude: option.longitude.toFixed(6),
+    }));
   }
 
   async function archive(p: Property) {
@@ -236,7 +255,7 @@ export default function DashboardPropertiesPage() {
       )}
 
       <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
-        <DialogContent className="max-h-[85vh] max-w-lg overflow-y-auto rounded-2xl">
+        <DialogContent className="scroll-touch max-h-[85dvh] max-w-lg rounded-2xl">
           <DialogHeader>
             <DialogTitle>{editing ? 'Edit property' : 'New property'}</DialogTitle>
             <DialogDescription>
@@ -249,13 +268,13 @@ export default function DashboardPropertiesPage() {
               <Input value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} placeholder="e.g. Spacious 4-Bedroom Villa in Bole" />
             </div>
             <div className="space-y-1.5">
-              <Label>Description</Label>
-              <Textarea rows={3} value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} placeholder="Describe the property…" />
+              <Label>Description (optional)</Label>
+              <Textarea rows={3} value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} placeholder="Describe the property… (optional)" />
             </div>
             <div className="grid grid-cols-2 gap-3">
               <div className="space-y-1.5">
                 <Label>Price (ETB)</Label>
-                <Input inputMode="numeric" value={form.priceEtb} onChange={(e) => setForm({ ...form, priceEtb: e.target.value })} placeholder="8500000" />
+                <PriceInput value={form.priceEtb} onChange={(v) => setForm({ ...form, priceEtb: v })} placeholder="8,500,000" />
               </div>
               <div className="space-y-1.5">
                 <Label>Area (m²)</Label>
@@ -288,13 +307,45 @@ export default function DashboardPropertiesPage() {
             </div>
             <div className="grid grid-cols-2 gap-3">
               <div className="space-y-1.5">
-                <Label>Neighborhood</Label>
-                <Select value={form.neighborhood} onValueChange={(v) => setForm({ ...form, neighborhood: v })}>
-                  <SelectTrigger><SelectValue /></SelectTrigger>
-                  <SelectContent>
-                    {neighborhoods.map((n) => <SelectItem key={n} value={n}>{n}</SelectItem>)}
-                  </SelectContent>
-                </Select>
+                <Label>City</Label>
+                <LocationCombobox
+                  aria-label="City"
+                  value={form.city}
+                  options={ETHIOPIAN_CITIES}
+                  placeholder="Search city…"
+                  onChange={(city) => setForm({ ...form, city })}
+                  onSelect={(option) => {
+                    setForm((f) => ({
+                      ...f,
+                      city: option.name,
+                      // Addis picks keep the neighborhood; other cities start
+                      // with a blank area the broker can type freely.
+                      neighborhood:
+                        option.name === 'Addis Ababa'
+                          ? f.neighborhood
+                          : f.city === option.name
+                            ? f.neighborhood
+                            : '',
+                    }));
+                    applyLocationPin(option);
+                  }}
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label>Neighborhood / area</Label>
+                <LocationCombobox
+                  aria-label="Neighborhood or area"
+                  value={form.neighborhood}
+                  options={form.city.trim().toLowerCase() === 'addis ababa' ? ADDIS_NEIGHBORHOODS : []}
+                  placeholder={form.city.trim().toLowerCase() === 'addis ababa' ? 'Search area…' : 'Type the area…'}
+                  onChange={(neighborhood) => setForm({ ...form, neighborhood })}
+                  onSelect={applyLocationPin}
+                />
+              </div>
+            </div>
+            <div className="grid grid-cols-2 gap-3">
+              <div className="flex items-end pb-1 text-xs text-muted-foreground">
+                Pick a known place to prefill the map pin (approximate — adjust it below), or type any custom location.
               </div>
               <div className="grid grid-cols-2 gap-3">
                 <div className="space-y-1.5">
@@ -342,7 +393,7 @@ export default function DashboardPropertiesPage() {
                 }
               />
               <p className="text-xs text-muted-foreground">
-                Click the map to drop a pin where the property is. Listings with a pin appear on the
+                Choosing a city/neighborhood above prefills an approximate pin — click or drag on the map to adjust it to the exact spot. Listings with a pin appear on the
                 browse map. Leave empty if you don&apos;t want to share an exact location.
               </p>
               <div className="grid grid-cols-2 gap-3">

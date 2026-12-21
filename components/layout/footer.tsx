@@ -19,10 +19,10 @@ export function Footer() {
             <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-primary text-primary-foreground">
               <KeyRound className="h-5 w-5" />
             </span>
-            <span className="text-xl font-bold text-primary">Menoria</span>
+            <span className="text-xl font-bold text-primary">EpraHouses</span>
           </div>
           <p className="max-w-xs text-sm leading-relaxed text-muted-foreground">
-            Ethiopia&apos;s trusted marketplace for finding homes with a licensed broker — your Menoria broker.
+            Ethiopia&apos;s trusted marketplace for finding homes with a licensed broker — your EpraHouses broker.
           </p>
         </div>
 
@@ -49,13 +49,13 @@ export function Footer() {
               <Phone className="h-4 w-4 text-primary/70" /> Registered users can reach the broker on every listing
             </li>
             <li className="flex items-center gap-2">
-              <Mail className="h-4 w-4 text-primary/70" /> hello@menoria.et
+              <Mail className="h-4 w-4 text-primary/70" /> hello@eprahouses.et
             </li>
           </ul>
         </div>
       </div>
       <div className="border-t border-border/70 py-4 text-center text-xs text-muted-foreground">
-        © {new Date().getFullYear()} Menoria. Prices shown are asking prices in Ethiopian Birr.
+        © {new Date().getFullYear()} EpraHouses. Prices shown are asking prices in Ethiopian Birr.
       </div>
     </footer>
   );

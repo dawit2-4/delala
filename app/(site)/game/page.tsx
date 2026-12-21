@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState, useRef } from 'react';
+import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { Trophy, Gamepad2, LogIn, Sparkles, Loader2, MapPin, BedDouble, Maximize, CalendarClock } from 'lucide-react';
 import type { Property, GameGuess, LeaderboardEntry } from '@/types';
@@ -9,7 +9,7 @@ import { useAuth } from '@/lib/auth-context';
 import { MediaPlaceholder } from '@/components/property/media-placeholder';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
+import { PriceInput } from '@/components/ui/price-input';
 import { formatEtb } from '@/lib/format';
 import { cn } from '@/lib/utils';
 import { toast } from 'sonner';
@@ -20,18 +20,17 @@ export default function GamePage() {
   const { user, loading: authLoading } = useAuth();
   const [round, setRound] = useState<{ roundId: string; property: Property } | null>(null);
   const [phase, setPhase] = useState<Phase>('guessing');
-  const [guessInput, setGuessInput] = useState('');
+  const [guessInput, setGuessInput] = useState<number | null>(null);
   const [result, setResult] = useState<GameGuess | null>(null);
   const [leaderboard, setLeaderboard] = useState<LeaderboardEntry[]>([]);
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
-  const inputRef = useRef<HTMLInputElement>(null);
 
   async function loadRound() {
     setLoading(true);
     setPhase('guessing');
     setResult(null);
-    setGuessInput('');
+    setGuessInput(null);
     try {
       const r = await gameApi.currentRound();
       setRound(r);
@@ -66,7 +65,7 @@ export default function GamePage() {
   }, [user, authLoading]);
 
   async function submitGuess() {
-    const value = Number(guessInput.replace(/[^\d]/g, ''));
+    const value = guessInput ?? 0;
     if (!value || !round) return;
     setSubmitting(true);
     try {
@@ -156,12 +155,10 @@ export default function GamePage() {
             {phase === 'guessing' ? (
               <div className="space-y-3">
                 <div className="flex gap-2">
-                  <Input
-                    ref={inputRef}
+                  <PriceInput
                     value={guessInput}
-                    onChange={(e) => setGuessInput(e.target.value)}
+                    onChange={setGuessInput}
                     onKeyDown={(e) => e.key === 'Enter' && submitGuess()}
-                    inputMode="numeric"
                     placeholder="Your guess in ETB, e.g. 12,500,000"
                     className="h-12 bg-card text-base"
                   />

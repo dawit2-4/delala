@@ -3,7 +3,9 @@
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { Search, MapPin, ChevronRight, Sparkles, Handshake, CalendarCheck, FileText, KeyRound, ShieldCheck, Lock, TrendingUp, ArrowRight } from 'lucide-react';
-import { propertiesApi, insightsApi, listNeighborhoods } from '@/lib/api';
+import { propertiesApi, insightsApi } from '@/lib/api';
+import { ALL_LOCATIONS, type LocationOption } from '@/lib/locations';
+import { LocationCombobox } from '@/components/location/location-combobox';
 import type { Property, MarketObservation } from '@/types';
 import { PropertyCard } from '@/components/property/property-card';
 import { MediaPlaceholder } from '@/components/property/media-placeholder';
@@ -18,12 +20,12 @@ const STEPS = [
   { icon: Search, title: 'Discover a property', text: 'Browse verified listings with real photos, videos, and clear ETB prices.' },
   { icon: Sparkles, title: 'Register and contact the broker', text: 'Create a free account to unlock the broker\u2019s phone number and WhatsApp.' },
   { icon: CalendarCheck, title: 'Arrange a viewing', text: 'Schedule a visit at a time that suits you and see the home in person.' },
-  { icon: Handshake, title: 'Negotiate with the owner', text: 'Your Menoria broker guides the negotiation and keeps everything transparent.' },
+  { icon: Handshake, title: 'Negotiate with the owner', text: 'Your EpraHouses broker guides the negotiation and keeps everything transparent.' },
   { icon: FileText, title: 'Complete the purchase', text: 'Finalize paperwork confidently with support from your broker at every step.' },
 ];
 
 const WHY = [
-  { icon: ShieldCheck, title: 'A broker you can trust', text: 'Every visit is guided by a licensed Menoria broker who knows the neighborhood and the owner.' },
+  { icon: ShieldCheck, title: 'A broker you can trust', text: 'Every visit is guided by a licensed EpraHouses broker who knows the neighborhood and the owner.' },
   { icon: Lock, title: 'Protected contacts', text: 'Broker contact details stay private until you register — no spam, no leaked numbers.' },
   { icon: TrendingUp, title: 'Honest market insight', text: 'Neighborhood price trends based on actual listings, clearly dated and never invented.' },
 ];
@@ -36,8 +38,8 @@ export default function HomePage() {
   const [loading, setLoading] = useState(true);
   const [q, setQ] = useState('');
   const [type, setType] = useState('ALL');
-  const [neighborhood, setNeighborhood] = useState('ALL');
-  const neighborhoods = listNeighborhoods();
+  const [location, setLocation] = useState('');
+  const [locationOption, setLocationOption] = useState<LocationOption | null>(null);
 
   useEffect(() => {
     Promise.all([propertiesApi.featured(), propertiesApi.list({}, 1, 6), insightsApi.all()])
@@ -54,7 +56,8 @@ export default function HomePage() {
     const params = new URLSearchParams();
     if (q) params.set('q', q);
     if (type !== 'ALL') params.set('propertyType', type);
-    if (neighborhood !== 'ALL') params.set('neighborhood', neighborhood);
+    if (locationOption?.kind === 'city') params.set('city', locationOption.name);
+    else if (location.trim()) params.set('neighborhood', location.trim());
     const query = params.toString();
     window.location.href = `/properties${query ? `?${query}` : ''}`;
   }
@@ -77,7 +80,7 @@ export default function HomePage() {
             </h1>
             <p className="mt-4 max-w-lg text-base leading-relaxed text-white/90 sm:text-lg">
               Houses, apartments, villas and land across Addis Ababa — presented by your trusted
-              Menoria broker, with honest prices in Birr and personal help at every step.
+              EpraHouses broker, with honest prices in Birr and personal help at every step.
             </p>
             <div className="mt-6 flex flex-wrap gap-3">
               <Button asChild size="lg" className="bg-white text-primary-dark hover:bg-white/90">
@@ -115,17 +118,22 @@ export default function HomePage() {
                   ))}
                 </SelectContent>
               </Select>
-              <Select value={neighborhood} onValueChange={setNeighborhood}>
-                <SelectTrigger className="h-12 w-full border-0 bg-white text-foreground sm:w-44">
-                  <SelectValue placeholder="Neighborhood" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="ALL">All areas</SelectItem>
-                  {neighborhoods.map((n) => (
-                    <SelectItem key={n} value={n}>{n}</SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+              <LocationCombobox
+                aria-label="Location"
+                className="w-full sm:w-56"
+                inputClassName="h-12 border-0 bg-white text-foreground placeholder:text-neutral-500"
+                value={location}
+                options={ALL_LOCATIONS}
+                placeholder="City or neighborhood"
+                onChange={(text) => {
+                  setLocation(text);
+                  setLocationOption(null);
+                }}
+                onSelect={(option) => {
+                  setLocation(option.name);
+                  setLocationOption(option);
+                }}
+              />
               <Button size="lg" onClick={search} className="h-12 bg-primary hover:bg-primary-dark">
                 <Search className="mr-1 h-4 w-4" /> Search
               </Button>
@@ -184,7 +192,7 @@ export default function HomePage() {
       <section className="mx-auto max-w-6xl px-4 py-12 md:py-16">
         <h2 className="text-center text-2xl font-bold sm:text-3xl">How It Works</h2>
         <p className="mx-auto mt-2 max-w-xl text-center text-sm text-muted-foreground">
-          From first search to signed contract — your Menoria broker walks with you through all five steps.
+          From first search to signed contract — your EpraHouses broker walks with you through all five steps.
         </p>
         <div className="mt-10 grid gap-6 sm:grid-cols-2 lg:grid-cols-5">
           {STEPS.map((step, i) => (
@@ -203,7 +211,7 @@ export default function HomePage() {
       {/* Why choose us */}
       <section className="bg-primary-dark py-12 text-primary-foreground md:py-16">
         <div className="mx-auto max-w-6xl px-4">
-          <h2 className="text-center text-2xl font-bold sm:text-3xl">Why Choose Menoria?</h2>
+          <h2 className="text-center text-2xl font-bold sm:text-3xl">Why Choose EpraHouses?</h2>
           <div className="mt-10 grid gap-6 md:grid-cols-3">
             {WHY.map((w) => (
               <div key={w.title} className="rounded-2xl border border-white/20 bg-white/10 p-6 backdrop-blur">

@@ -1,6 +1,6 @@
-# Menoria
+# EpraHouses
 
-Menoria is a real-estate marketplace for Ethiopia. Buyers ("customers") browse
+EpraHouses is a real-estate marketplace for Ethiopia. Buyers ("customers") browse
 and search property listings, save favorites, send inquiries to brokers, and
 play a price-guessing game. Brokers ("delalas") publish and manage listings
 and handle inquiries. Admins manage users, brokers, listings, transactions,
@@ -9,6 +9,14 @@ market insights, and audit logs.
 Authentication is phone-number based (Ethiopian format: `+2519XXXXXXXX` or
 `09XXXXXXXX`) with JWT access/refresh tokens. Prices are in Ethiopian birr
 (ETB).
+
+Location selection uses a searchable catalogue of Ethiopian cities and Addis
+Ababa neighborhoods (`lib/locations.ts`); picking a known place prefills an
+approximate map pin, and free-text custom locations are always allowed.
+Price fields show thousands separators while typing (whole ETB). Listing
+descriptions are optional. The mortgage calculator ships illustrative
+Ethiopian bank presets (down payment / rate / term) — confirm current terms
+with your bank.
 
 ## Architecture at a glance
 
@@ -198,7 +206,7 @@ through to the backend container. See `.env.example` for the full list.
 | `PUBLIC_BASE_URL` | empty | Optional; makes uploaded-file URLs absolute (Compose: `http://localhost:8080`). |
 | `CLOUDINARY_CLOUD_NAME` / `CLOUDINARY_API_KEY` / `CLOUDINARY_API_SECRET` | empty | Optional media hosting. Empty = local uploads. |
 | `SMTP_HOST` / `SMTP_PORT` / `SMTP_USER` / `SMTP_PASS` / `SMTP_FROM` | empty / `587` / empty / empty / empty | Optional; verification/reset emails. Empty = email not configured. |
-| `BROKER_DEFAULT_PHONE` / `BROKER_DEFAULT_WHATSAPP` / `BROKER_DEFAULT_FULL_NAME` | empty / empty / `Menoria Support` | Optional default broker contact. |
+| `BROKER_DEFAULT_PHONE` / `BROKER_DEFAULT_WHATSAPP` / `BROKER_DEFAULT_FULL_NAME` | empty / empty / `EpraHouses Support` | Optional default broker contact. |
 | `ADMIN_PHONE` / `ADMIN_PASSWORD` / `ADMIN_FULL_NAME` / `ADMIN_EMAIL` | empty / empty / `Super Admin` / empty | Optional admin seed account — see below. |
 | `SEED_DEMO_DATA` | `false` | Optional demo brokers/listings/insights — see "Demo data" below. Refused in production. |
 | `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` | empty | Optional "Login with Google" — both required to enable. See "Login with Google" below. |
@@ -237,7 +245,7 @@ unaffected either way.
 How it works: the backend runs the OAuth 2.0 authorization-code flow
 (state + PKCE), verifies Google's ID token (signature, issuer, audience,
 expiry), and requires a Google-verified email. If that email belongs to
-an existing Menoria account, Google is linked to it and the role is
+an existing EpraHouses account, Google is linked to it and the role is
 preserved (a broker stays a broker); otherwise a new customer account is
 created with no phone and no password (one can be set later from the
 account page). New passwords everywhere must be strong: at least 10
@@ -250,7 +258,7 @@ One-time Google Cloud setup:
 1. Go to <https://console.cloud.google.com/> and create (or pick) a
    project.
 2. **APIs & Services → OAuth consent screen**: choose **External**, fill
-   in the app name (Menoria) and your support email, save. While the app
+   in the app name (EpraHouses) and your support email, save. While the app
    is in "Testing" status, add your own Google account under
    **Test users** or sign-in will be blocked for you.
 3. **APIs & Services → Credentials → Create credentials → OAuth client
@@ -353,6 +361,7 @@ Frontend (from the repo root):
 npm run typecheck   # tsc --noEmit
 npm run lint        # next lint
 npm run build       # production build
+node scripts/verify-utils.mjs  # price/mortgage/location util checks
 ```
 
 ## Project structure

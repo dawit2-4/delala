@@ -83,7 +83,7 @@ export default function DashboardInquiriesPage() {
             <div className="flex items-center gap-2">
               {updatingId === i.id && <Loader2 className="h-4 w-4 animate-spin text-primary" />}
               <Select value={i.status} onValueChange={(v) => updateStatus(i.id, v as InquiryStatus)}>
-                <SelectTrigger className="h-9 w-48">
+                <SelectTrigger className="h-11 w-48">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
