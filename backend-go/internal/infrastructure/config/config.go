@@ -4,6 +4,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"fmt"
+	"net/url"
 	"os"
 	"strconv"
 	"strings"
@@ -14,6 +15,12 @@ import (
 )
 
 type DatabaseConfig struct {
+	// URL is the optional DATABASE_URL connection string
+	// (postgres://user:pass@host:port/dbname?sslmode=...). When set it
+	// takes precedence over the discrete fields below, which remain the
+	// local/Docker Compose configuration path. Managed hosts such as
+	// Render provide DATABASE_URL directly.
+	URL      string
 	Host     string
 	Port     string
 	User     string
@@ -24,6 +31,9 @@ type DatabaseConfig struct {
 }
 
 func (d DatabaseConfig) ConnectionString() string {
+	if d.URL != "" {
+		return d.urlWithSSLMode()
+	}
 	// Quote values so passwords containing spaces or quotes cannot break or
 	// inject connection parameters.
 	quote := func(v string) string {
@@ -31,6 +41,41 @@ func (d DatabaseConfig) ConnectionString() string {
 	}
 	return "host=" + quote(d.Host) + " port=" + quote(d.Port) + " user=" + quote(d.User) +
 		" password=" + quote(d.Password) + " dbname=" + quote(d.Name) + " sslmode=" + quote(d.SSLMode)
+}
+
+// urlWithSSLMode returns DATABASE_URL unchanged, except that an explicitly
+// configured DATABASE_SSL_MODE is added as the sslmode query parameter when
+// the URL does not already specify one. A sslmode inside the URL always
+// wins. Unparseable URLs are returned as-is; validate() rejects them.
+func (d DatabaseConfig) urlWithSSLMode() string {
+	if d.SSLMode == "" {
+		return d.URL
+	}
+	u, err := url.Parse(d.URL)
+	if err != nil {
+		return d.URL
+	}
+	q := u.Query()
+	if q.Get("sslmode") != "" {
+		return d.URL
+	}
+	q.Set("sslmode", d.SSLMode)
+	u.RawQuery = q.Encode()
+	return u.String()
+}
+
+// validateDatabaseURL checks that DATABASE_URL is a postgres URL with a
+// host and database name. It never includes the URL (which contains the
+// password) in error messages.
+func validateDatabaseURL(raw string) error {
+	u, err := url.Parse(raw)
+	if err != nil || (u.Scheme != "postgres" && u.Scheme != "postgresql") {
+		return fmt.Errorf("DATABASE_URL must be a postgres:// or postgresql:// connection string")
+	}
+	if u.Host == "" || strings.Trim(u.Path, "/") == "" {
+		return fmt.Errorf("DATABASE_URL must include a host and database name")
+	}
+	return nil
 }
 
 type JWTConfig struct {
@@ -134,15 +179,27 @@ func Load() (*AppConfig, error) {
 	_ = godotenv.Load()
 
 	appEnv := strings.ToLower(getEnv("APP_ENV", "development"))
+
+	// DATABASE_URL (managed hosts such as Render) takes precedence over
+	// the discrete DATABASE_* fields (local/Docker Compose). The SSL mode
+	// defaults to "disable" only for the discrete path; with DATABASE_URL
+	// an unset DATABASE_SSL_MODE leaves the URL's own sslmode untouched.
+	databaseURL := strings.TrimSpace(os.Getenv("DATABASE_URL"))
+	sslMode := os.Getenv("DATABASE_SSL_MODE")
+	if sslMode == "" && databaseURL == "" {
+		sslMode = "disable"
+	}
+
 	cfg := &AppConfig{
 		AppEnv: appEnv,
 		Database: DatabaseConfig{
+			URL:      databaseURL,
 			Host:     getEnv("DATABASE_HOST", "localhost"),
 			Port:     getEnv("DATABASE_PORT", "5437"),
 			User:     getEnv("DATABASE_USER", "delala_user"),
 			Password: getEnv("DATABASE_PASSWORD", ""),
 			Name:     getEnv("DATABASE_NAME", "delala"),
-			SSLMode:  getEnv("DATABASE_SSL_MODE", "disable"),
+			SSLMode:  sslMode,
 			PoolSize: getEnvInt("DATABASE_POOL_SIZE", 10),
 		},
 		JWT: JWTConfig{
@@ -164,7 +221,10 @@ func Load() (*AppConfig, error) {
 		},
 		Server: ServerConfig{
 			Host: getEnv("SERVER_HOST", "0.0.0.0"),
-			Port: getEnvInt("SERVER_PORT", 8080),
+			// PORT (injected by managed hosts such as Render, which
+			// expect the service to bind it) takes precedence over
+			// SERVER_PORT (local/Docker Compose).
+			Port: getEnvInt("PORT", getEnvInt("SERVER_PORT", 8080)),
 		},
 		Broker: BrokerConfig{
 			DefaultPhone:    getEnv("BROKER_DEFAULT_PHONE", ""),
@@ -224,15 +284,20 @@ func (c *AppConfig) validate() error {
 		return fmt.Errorf("DATABASE_POOL_SIZE must be between 1 and 100")
 	}
 	if c.Server.Port < 1 || c.Server.Port > 65535 {
-		return fmt.Errorf("SERVER_PORT must be between 1 and 65535")
+		return fmt.Errorf("PORT/SERVER_PORT must be between 1 and 65535")
+	}
+	if c.Database.URL != "" {
+		if err := validateDatabaseURL(c.Database.URL); err != nil {
+			return err
+		}
 	}
 
 	if c.IsProduction() {
 		if len(c.JWT.Secret) < 32 || looksLikePlaceholder(c.JWT.Secret) {
 			return fmt.Errorf("JWT_SECRET must be set to a strong random value of at least 32 characters in production")
 		}
-		if c.Database.Password == "" {
-			return fmt.Errorf("DATABASE_PASSWORD must be set in production")
+		if c.Database.URL == "" && c.Database.Password == "" {
+			return fmt.Errorf("DATABASE_URL or DATABASE_PASSWORD must be set in production")
 		}
 		if len(c.CORSOrigins) == 0 {
 			return fmt.Errorf("FRONTEND_URL must be set in production (used for CORS)")
