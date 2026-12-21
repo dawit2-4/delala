@@ -7,9 +7,9 @@ import { Toaster } from '@/components/ui/sonner';
 const inter = Inter({ subsets: ['latin'] });
 
 export const metadata: Metadata = {
-  title: 'Delala — Find Your Next Home in Ethiopia',
+  title: 'Menoria — Find Your Next Home in Ethiopia',
   description:
-    'Ethiopia’s trusted real estate marketplace. Browse houses, apartments, villas and land with a licensed Delala broker.',
+    'Ethiopia’s trusted real estate marketplace. Browse houses, apartments, villas and land with a licensed Menoria broker.',
   viewport: {
     width: 'device-width',
     initialScale: 1,

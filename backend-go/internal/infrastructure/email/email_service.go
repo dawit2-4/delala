@@ -32,13 +32,13 @@ func NewEmailService(cfg config.SMTPConfig, development bool) *EmailService {
 }
 
 func (e *EmailService) SendVerificationEmail(email, code string) error {
-	body := fmt.Sprintf("Welcome to Delala.\n\nYour email verification code is: %s\n\nIt expires in 30 minutes. If you did not create a Delala account, ignore this email.\n", code)
-	return e.send(email, "Verify your Delala email", body, code)
+	body := fmt.Sprintf("Welcome to Menoria.\n\nYour email verification code is: %s\n\nIt expires in 30 minutes. If you did not create a Menoria account, ignore this email.\n", code)
+	return e.send(email, "Verify your Menoria email", body, code)
 }
 
 func (e *EmailService) SendPasswordResetEmail(email, code string) error {
-	body := fmt.Sprintf("A password reset was requested for your Delala account.\n\nYour reset code is: %s\n\nIt expires in 15 minutes and can be used once. If you did not request this, ignore this email.\n", code)
-	return e.send(email, "Reset your Delala password", body, code)
+	body := fmt.Sprintf("A password reset was requested for your Menoria account.\n\nYour reset code is: %s\n\nIt expires in 15 minutes and can be used once. If you did not request this, ignore this email.\n", code)
+	return e.send(email, "Reset your Menoria password", body, code)
 }
 
 func (e *EmailService) SendEmail(to, subject, body string) error {

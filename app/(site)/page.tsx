@@ -18,12 +18,12 @@ const STEPS = [
   { icon: Search, title: 'Discover a property', text: 'Browse verified listings with real photos, videos, and clear ETB prices.' },
   { icon: Sparkles, title: 'Register and contact the broker', text: 'Create a free account to unlock the broker\u2019s phone number and WhatsApp.' },
   { icon: CalendarCheck, title: 'Arrange a viewing', text: 'Schedule a visit at a time that suits you and see the home in person.' },
-  { icon: Handshake, title: 'Negotiate with the owner', text: 'Your Delala guides the negotiation and keeps everything transparent.' },
+  { icon: Handshake, title: 'Negotiate with the owner', text: 'Your Menoria broker guides the negotiation and keeps everything transparent.' },
   { icon: FileText, title: 'Complete the purchase', text: 'Finalize paperwork confidently with support from your broker at every step.' },
 ];
 
 const WHY = [
-  { icon: ShieldCheck, title: 'A broker you can trust', text: 'Every visit is guided by a licensed Delala who knows the neighborhood and the owner.' },
+  { icon: ShieldCheck, title: 'A broker you can trust', text: 'Every visit is guided by a licensed Menoria broker who knows the neighborhood and the owner.' },
   { icon: Lock, title: 'Protected contacts', text: 'Broker contact details stay private until you register — no spam, no leaked numbers.' },
   { icon: TrendingUp, title: 'Honest market insight', text: 'Neighborhood price trends based on actual listings, clearly dated and never invented.' },
 ];
@@ -77,7 +77,7 @@ export default function HomePage() {
             </h1>
             <p className="mt-4 max-w-lg text-base leading-relaxed text-white/90 sm:text-lg">
               Houses, apartments, villas and land across Addis Ababa — presented by your trusted
-              Delala, with honest prices in Birr and personal help at every step.
+              Menoria broker, with honest prices in Birr and personal help at every step.
             </p>
             <div className="mt-6 flex flex-wrap gap-3">
               <Button asChild size="lg" className="bg-white text-primary-dark hover:bg-white/90">
@@ -184,7 +184,7 @@ export default function HomePage() {
       <section className="mx-auto max-w-6xl px-4 py-12 md:py-16">
         <h2 className="text-center text-2xl font-bold sm:text-3xl">How It Works</h2>
         <p className="mx-auto mt-2 max-w-xl text-center text-sm text-muted-foreground">
-          From first search to signed contract — your Delala walks with you through all five steps.
+          From first search to signed contract — your Menoria broker walks with you through all five steps.
         </p>
         <div className="mt-10 grid gap-6 sm:grid-cols-2 lg:grid-cols-5">
           {STEPS.map((step, i) => (
@@ -203,7 +203,7 @@ export default function HomePage() {
       {/* Why choose us */}
       <section className="bg-primary-dark py-12 text-primary-foreground md:py-16">
         <div className="mx-auto max-w-6xl px-4">
-          <h2 className="text-center text-2xl font-bold sm:text-3xl">Why Choose Delala?</h2>
+          <h2 className="text-center text-2xl font-bold sm:text-3xl">Why Choose Menoria?</h2>
           <div className="mt-10 grid gap-6 md:grid-cols-3">
             {WHY.map((w) => (
               <div key={w.title} className="rounded-2xl border border-white/20 bg-white/10 p-6 backdrop-blur">

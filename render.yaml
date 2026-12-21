@@ -1,4 +1,4 @@
-# Delala backend on Render (Blueprint) -- frontend deploys separately on
+# Menoria backend on Render (Blueprint) -- frontend deploys separately on
 # Vercel. Full click-by-click guide: DEPLOYMENT.md.
 #
 # What this creates:
@@ -58,7 +58,7 @@ services:
         value: "15"
       - key: JWT_REFRESH_TOKEN_EXPIRY_DAYS
         value: "7"
-      # Exact Vercel origin for CORS, e.g. https://delala.vercel.app
+      # Exact Vercel origin for CORS, e.g. https://menoria.vercel.app
       # (no trailing slash, no path). Fill with a placeholder such as
       # https://placeholder.invalid on first apply if Vercel is not set
       # up yet, then update it and redeploy -- see DEPLOYMENT.md.
@@ -115,7 +115,7 @@ services:
       - key: BROKER_DEFAULT_WHATSAPP
         sync: false
       - key: BROKER_DEFAULT_FULL_NAME
-        value: Delala Support
+        value: Menoria Support
 
 databases:
   - name: delala-db
