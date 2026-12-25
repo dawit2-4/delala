@@ -229,7 +229,7 @@ func Load() (*AppConfig, error) {
 		Broker: BrokerConfig{
 			DefaultPhone:    getEnv("BROKER_DEFAULT_PHONE", ""),
 			DefaultWhatsApp: getEnv("BROKER_DEFAULT_WHATSAPP", ""),
-			DefaultFullName: getEnv("BROKER_DEFAULT_FULL_NAME", "EpraHouses Support"),
+			DefaultFullName: getEnv("BROKER_DEFAULT_FULL_NAME", "Menoria Support"),
 		},
 		Admin: AdminConfig{
 			Phone:    getEnv("ADMIN_PHONE", ""),

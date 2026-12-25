@@ -100,6 +100,14 @@ eq(locations.findLocation('bole')?.name, 'Bole', 'find neighborhood case-insensi
 eq(locations.findLocation('Hawassa')?.kind, 'city', 'find city');
 eq(locations.findLocation('My Custom Area'), null, 'custom text not in catalogue');
 eq(locations.searchLocations('bahir')[0]?.name, 'Bahir Dar', 'prefix search');
+eq(locations.searchLocations('ቦሌ')[0]?.name, 'Bole', 'Amharic search finds Bole');
+eq(locations.findLocation('መገናኛ')?.name, 'Megenagna', 'Amharic exact match');
+eq(locations.findLocation('Merkato')?.subCity, 'Addis Ketema', 'sefer sub-city');
+assert.ok(locations.ADDIS_NEIGHBORHOODS.length >= 140, 'sefer coverage 140+'); checks++;
+assert.ok(locations.ETHIOPIAN_CITIES.length >= 70, 'city coverage 70+'); checks++;
+assert.ok(locations.ADDIS_NEIGHBORHOODS.every((o) => o.amharic && o.subCity), 'every sefer has Amharic + sub-city'); checks++;
+const seferNames = locations.ADDIS_NEIGHBORHOODS.map((o) => o.name);
+eq(new Set(seferNames).size, seferNames.length, 'no duplicate sefers');
 assert.ok(locations.searchLocations('k').length > 5, 'substring search returns matches');
 checks++;
 for (const name of ['Addis Ababa', 'Dire Dawa', 'Mekelle', 'Gondar', 'Hawassa', 'Bahir Dar',

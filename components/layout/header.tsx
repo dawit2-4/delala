@@ -3,8 +3,9 @@
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { useState } from 'react';
-import { Home, Building2, BarChart3, Calculator, Info, LogOut, LayoutDashboard, Heart, KeyRound } from 'lucide-react';
+import { Home, Building2, BarChart3, Calculator, Info, LogOut, LayoutDashboard, Heart } from 'lucide-react';
 import { useAuth } from '@/lib/auth-context';
+import { LogoMark } from '@/components/brand/logo-mark';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -40,9 +41,9 @@ export function Header() {
       <div className="mx-auto flex h-16 max-w-6xl items-center justify-between px-4">
         <Link href="/" className="flex items-center gap-2">
           <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-primary text-primary-foreground">
-            <KeyRound className="h-5 w-5" />
+            <LogoMark className="h-5 w-5" />
           </span>
-          <span className="text-xl font-bold tracking-tight text-primary">EpraHouses</span>
+          <span className="text-xl font-bold tracking-tight text-primary">Menoria</span>
         </Link>
 
         <nav className="hidden items-center gap-1 md:flex">

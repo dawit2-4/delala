@@ -62,7 +62,7 @@ function RegisterForm() {
         password: values.password,
         role: values.role,
       });
-      toast.success('Account created', { description: 'Welcome to EpraHouses!' });
+      toast.success('Account created', { description: 'Welcome to Menoria!' });
       router.push(next);
     } catch (err) {
       toast.error('Registration failed', {

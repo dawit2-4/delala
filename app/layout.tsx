@@ -7,9 +7,14 @@ import { Toaster } from '@/components/ui/sonner';
 const inter = Inter({ subsets: ['latin'] });
 
 export const metadata: Metadata = {
-  title: 'EpraHouses — Find Your Next Home in Ethiopia',
+  title: 'Menoria — Find Your Next Home in Ethiopia',
   description:
-    'Ethiopia’s trusted real estate marketplace. Browse houses, apartments, villas and land with a licensed EpraHouses broker.',
+    'Ethiopia’s trusted real estate marketplace. Browse houses, apartments, villas and land with a licensed Menoria broker.',
+  icons: {
+    icon: '/icon.svg',
+    apple: '/icon.svg',
+  },
+  themeColor: '#19573a',
   viewport: {
     width: 'device-width',
     initialScale: 1,

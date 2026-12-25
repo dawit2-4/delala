@@ -99,7 +99,7 @@ export default function InsightsPage() {
         <div>
           <h1 className="text-2xl font-bold sm:text-3xl">Market Insights</h1>
           <p className="mt-1 max-w-lg text-sm leading-relaxed text-muted-foreground">
-            Asking-price statistics computed from the listings currently published on EpraHouses. These are
+            Asking-price statistics computed from the listings currently published on Menoria. These are
             <strong className="font-semibold text-foreground"> asking prices, not completed transactions</strong>.
           </p>
         </div>
@@ -237,7 +237,7 @@ export default function InsightsPage() {
 
       {!isBroker && !loading && (
         <p className="mt-8 flex items-center justify-center gap-1.5 text-xs text-muted-foreground">
-          <Lock className="h-3 w-3" /> Only EpraHouses admins can publish new observations.
+          <Lock className="h-3 w-3" /> Only Menoria admins can publish new observations.
         </p>
       )}
     </div>

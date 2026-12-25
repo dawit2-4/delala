@@ -1,6 +1,6 @@
-# EpraHouses Backend - Go/Gin Implementation
+# Menoria Backend - Go/Gin Implementation
 
-Go/Gin backend for the EpraHouses real-estate marketplace, following Clean
+Go/Gin backend for the Menoria real-estate marketplace, following Clean
 Architecture (domain / application / infrastructure / presentation).
 
 ## Conventions that matter
@@ -205,4 +205,4 @@ DELALA_TEST_DATABASE_URL="postgres://user:pass@127.0.0.1:5432/delala_test?sslmod
 
 ## License
 
-This project is part of the EpraHouses real estate platform.
+This project is part of the Menoria real estate platform.

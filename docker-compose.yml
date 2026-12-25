@@ -1,4 +1,4 @@
-# EpraHouses full-stack local development stack.
+# Menoria full-stack local development stack.
 #
 #   frontend  Next.js 13.5 app at the repo ROOT        -> http://localhost:3000
 #   backend   Go/Gin API in backend-go/ (/api/v1)       -> http://localhost:8080
@@ -81,7 +81,7 @@ services:
       SMTP_FROM: ${SMTP_FROM:-}
       BROKER_DEFAULT_PHONE: ${BROKER_DEFAULT_PHONE:-}
       BROKER_DEFAULT_WHATSAPP: ${BROKER_DEFAULT_WHATSAPP:-}
-      BROKER_DEFAULT_FULL_NAME: ${BROKER_DEFAULT_FULL_NAME:-EpraHouses Support}
+      BROKER_DEFAULT_FULL_NAME: ${BROKER_DEFAULT_FULL_NAME:-Menoria Support}
       # Optional admin seed credentials (see README "Admin account").
       ADMIN_PHONE: ${ADMIN_PHONE:-}
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}

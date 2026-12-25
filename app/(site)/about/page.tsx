@@ -9,10 +9,10 @@ export default function AboutPage() {
         <span className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-primary text-primary-foreground">
           <KeyRound className="h-7 w-7" />
         </span>
-        <h1 className="mt-5 text-3xl font-bold sm:text-4xl">About EpraHouses</h1>
+        <h1 className="mt-5 text-3xl font-bold sm:text-4xl">About Menoria</h1>
         <p className="mx-auto mt-4 max-w-xl text-base leading-relaxed text-muted-foreground">
           In Ethiopia, a <em>delala</em> is the trusted broker who knows every home and every
-          neighborhood. EpraHouses brings that tradition online — one place where buyers browse real
+          neighborhood. Menoria brings that tradition online — one place where buyers browse real
           listings and reach a professional broker safely.
         </p>
       </div>

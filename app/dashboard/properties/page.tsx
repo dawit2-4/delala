@@ -337,10 +337,13 @@ export default function DashboardPropertiesPage() {
                   aria-label="Neighborhood or area"
                   value={form.neighborhood}
                   options={form.city.trim().toLowerCase() === 'addis ababa' ? ADDIS_NEIGHBORHOODS : []}
-                  placeholder={form.city.trim().toLowerCase() === 'addis ababa' ? 'Search area…' : 'Type the area…'}
+                  placeholder={form.city.trim().toLowerCase() === 'addis ababa' ? 'Search sefer…' : 'Type the area…'}
                   onChange={(neighborhood) => setForm({ ...form, neighborhood })}
                   onSelect={applyLocationPin}
                 />
+                <p className="text-xs text-muted-foreground">
+                  Choose from the list or type your own sefer if it is not listed.
+                </p>
               </div>
             </div>
             <div className="grid grid-cols-2 gap-3">

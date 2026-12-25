@@ -1,7 +1,7 @@
 'use client';
 
 import * as React from 'react';
-import { Check, ChevronDown, MapPin, X } from 'lucide-react';
+import { Check, ChevronDown, MapPin, Plus, X } from 'lucide-react';
 import { Input } from '@/components/ui/input';
 import { cn } from '@/lib/utils';
 import { searchLocations, type LocationOption } from '@/lib/locations';
@@ -25,11 +25,15 @@ interface LocationComboboxProps {
 
 /**
  * Searchable location picker: type to filter Ethiopian cities / Addis
- * neighborhoods, tap to pick, or just type a custom place name — free
- * text is always kept. The option list scrolls smoothly on mobile
- * (momentum scrolling, contained overscroll, 44px touch targets) and
- * supports arrow keys / Enter / Escape.
+ * sefers (English or Amharic — ቦሌ finds Bole), tap to pick, or choose
+ * "Use '<text>' as custom location" to enter your own place name if it
+ * is not listed. The option list scrolls smoothly on mobile (momentum
+ * scrolling, contained overscroll, 44px touch targets), renders at most
+ * MAX_RENDERED rows for performance, and supports arrow keys / Enter /
+ * Escape.
  */
+
+const MAX_RENDERED = 80;
 export function LocationCombobox({
   id,
   value,
@@ -50,11 +54,21 @@ export function LocationCombobox({
 
   // While the text exactly matches a picked place, show the full list so
   // the user can switch; otherwise filter by what they typed.
-  const exact = options.some((o) => o.name.toLowerCase() === value.trim().toLowerCase());
-  const results = React.useMemo(
+  const exact = options.some(
+    (o) =>
+      o.name.toLowerCase() === value.trim().toLowerCase() ||
+      o.amharic === value.trim(),
+  );
+  const allResults = React.useMemo(
     () => searchLocations(exact ? '' : value, options),
     [value, options, exact],
   );
+  const results = allResults.slice(0, MAX_RENDERED);
+  const trimmed = value.trim();
+  // Offer the typed text as a custom place whenever it is not already a
+  // catalogue entry, so users can always choose their own sefer name.
+  const showCustom = trimmed.length > 0 && !exact;
+  const itemCount = results.length + (showCustom ? 1 : 0);
 
   React.useEffect(() => {
     if (!open) return;
@@ -79,6 +93,12 @@ export function LocationCombobox({
     setHighlight(-1);
   }
 
+  function pickCustom() {
+    onChange(trimmed);
+    setOpen(false);
+    setHighlight(-1);
+  }
+
   function handleKeyDown(e: React.KeyboardEvent) {
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
       e.preventDefault();
@@ -89,13 +109,14 @@ export function LocationCombobox({
       const delta = e.key === 'ArrowDown' ? 1 : -1;
       setHighlight((h) => {
         const next = h + delta;
-        if (next < 0) return results.length - 1;
-        if (next >= results.length) return 0;
+        if (next < 0) return itemCount - 1;
+        if (next >= itemCount) return 0;
         return next;
       });
-    } else if (e.key === 'Enter' && open && highlight >= 0 && results[highlight]) {
+    } else if (e.key === 'Enter' && open && highlight >= 0) {
       e.preventDefault();
-      pick(results[highlight]);
+      if (highlight < results.length && results[highlight]) pick(results[highlight]);
+      else if (showCustom) pickCustom();
     } else if (e.key === 'Escape' && open) {
       e.preventDefault();
       setOpen(false);
@@ -161,9 +182,9 @@ export function LocationCombobox({
           aria-label={ariaLabel ?? 'Locations'}
           className="absolute left-0 right-0 top-full z-50 mt-1 max-h-[min(55dvh,20rem)] touch-pan-y overflow-y-auto overscroll-contain rounded-xl border border-border bg-popover p-1 text-popover-foreground shadow-lg [-webkit-overflow-scrolling:touch]"
         >
-          {results.length === 0 && (
+          {results.length === 0 && !showCustom && (
             <li className="px-3 py-3 text-sm text-muted-foreground">
-              No matching place — your typed location will be used as-is.
+              No matching place — type your own sefer name.
             </li>
           )}
           {results.map((option, index) => {
@@ -196,8 +217,9 @@ export function LocationCombobox({
                 >
                   <span>
                     {option.name}
-                    {option.kind === 'neighborhood' && (
-                      <span className="text-muted-foreground"> · Addis Ababa</span>
+                    <span className="text-muted-foreground"> · {option.amharic}</span>
+                    {option.kind === 'neighborhood' && option.subCity && (
+                      <span className="text-muted-foreground"> · {option.subCity}</span>
                     )}
                   </span>
                   {selected && <Check className="h-4 w-4 shrink-0" />}
@@ -205,6 +227,34 @@ export function LocationCombobox({
               </React.Fragment>
             );
           })}
+          {allResults.length > results.length && (
+            <li aria-hidden className="px-3 py-2 text-xs text-muted-foreground">
+              Showing first {results.length} of {allResults.length} — keep typing to narrow down.
+            </li>
+          )}
+          {showCustom && (
+            <li
+              id={`${listId}-${results.length}`}
+              data-index={results.length}
+              role="option"
+              aria-selected={false}
+              className={cn(
+                'flex min-h-[44px] cursor-pointer items-center gap-2 rounded-lg border-t border-border px-3 py-2 text-sm font-medium text-primary',
+                highlight === results.length && 'bg-accent',
+              )}
+              onMouseEnter={() => setHighlight(results.length)}
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={pickCustom}
+            >
+              <Plus className="h-4 w-4 shrink-0" />
+              <span>
+                Use &ldquo;{trimmed}&rdquo; as custom location
+                <span className="block text-xs font-normal text-muted-foreground">
+                  Your sefer is not listed? Add it exactly as typed.
+                </span>
+              </span>
+            </li>
+          )}
         </ul>
       )}
     </div>

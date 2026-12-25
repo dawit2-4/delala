@@ -179,7 +179,7 @@ export default function PropertyDetailPage() {
                   </span>
                   <div>
                     <p className="font-semibold">{contact.fullName}</p>
-                    <p className="text-xs text-muted-foreground">Licensed broker · your EpraHouses broker</p>
+                    <p className="text-xs text-muted-foreground">Licensed broker · your Menoria broker</p>
                   </div>
                 </div>
                 <Separator />
