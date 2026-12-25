@@ -133,8 +133,9 @@ type PaginatedPropertiesDTO struct {
 }
 
 type CreatePropertyRequest struct {
-	Title         string `json:"title" binding:"required,min=5,max=200"`
-	Description   string `json:"description" binding:"required,min=20,max=10000"`
+	Title string `json:"title" binding:"required,min=5,max=200"`
+	// Description is optional: brokers may list without one.
+	Description   string `json:"description" binding:"omitempty,max=10000"`
 	PropertyType  string `json:"propertyType" binding:"required,oneof=HOUSE APARTMENT VILLA CONDOMINIUM LAND"`
 	PriceEtb      int64  `json:"priceEtb" binding:"required,gt=0"`
 	Currency      string `json:"currency" binding:"omitempty,len=3,alpha"`
@@ -154,8 +155,9 @@ type CreatePropertyRequest struct {
 }
 
 type UpdatePropertyRequest struct {
-	Title         *string  `json:"title,omitempty" binding:"omitempty,min=5,max=200"`
-	Description   *string  `json:"description,omitempty" binding:"omitempty,min=20"`
+	Title *string `json:"title,omitempty" binding:"omitempty,min=5,max=200"`
+	// Description optional on update too; "" clears it.
+	Description   *string  `json:"description,omitempty" binding:"omitempty,max=10000"`
 	PropertyType  *string  `json:"propertyType,omitempty" binding:"omitempty,oneof=HOUSE APARTMENT VILLA CONDOMINIUM LAND"`
 	PriceEtb      *int64   `json:"priceEtb,omitempty" binding:"omitempty,gt=0"`
 	Currency      *string  `json:"currency,omitempty" binding:"omitempty,len=3"`

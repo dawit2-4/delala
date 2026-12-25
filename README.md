@@ -10,6 +10,14 @@ Authentication is phone-number based (Ethiopian format: `+2519XXXXXXXX` or
 `09XXXXXXXX`) with JWT access/refresh tokens. Prices are in Ethiopian birr
 (ETB).
 
+Location selection uses a searchable catalogue of Ethiopian cities and Addis
+Ababa neighborhoods (`lib/locations.ts`); picking a known place prefills an
+approximate map pin, and free-text custom locations are always allowed.
+Price fields show thousands separators while typing (whole ETB). Listing
+descriptions are optional. The mortgage calculator ships illustrative
+Ethiopian bank presets (down payment / rate / term) — confirm current terms
+with your bank.
+
 ## Architecture at a glance
 
 | Piece | Where | Stack | Local URL |
@@ -353,6 +361,7 @@ Frontend (from the repo root):
 npm run typecheck   # tsc --noEmit
 npm run lint        # next lint
 npm run build       # production build
+node scripts/verify-utils.mjs  # price/mortgage/location util checks
 ```
 
 ## Project structure

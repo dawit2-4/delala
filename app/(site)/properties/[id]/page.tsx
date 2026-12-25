@@ -125,10 +125,12 @@ export default function PropertyDetailPage() {
 
           <PropertySummaryRow property={property} />
 
-          <div>
-            <h2 className="mb-2 text-lg font-semibold">Description</h2>
-            <p className="text-sm leading-relaxed text-muted-foreground sm:text-base">{property.description}</p>
-          </div>
+          {property.description?.trim() && (
+            <div>
+              <h2 className="mb-2 text-lg font-semibold">Description</h2>
+              <p className="text-sm leading-relaxed text-muted-foreground sm:text-base">{property.description}</p>
+            </div>
+          )}
 
           {typeof property.latitude === 'number' && typeof property.longitude === 'number' && (
             <div>

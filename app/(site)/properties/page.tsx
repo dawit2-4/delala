@@ -5,7 +5,10 @@ import 'leaflet/dist/leaflet.css';
 import { Suspense, useEffect, useMemo, useRef, useState, useCallback } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { Search, SlidersHorizontal, X, Building2, LayoutGrid, Map as MapIcon } from 'lucide-react';
-import { propertiesApi, listNeighborhoods } from '@/lib/api';
+import { propertiesApi } from '@/lib/api';
+import { ALL_LOCATIONS } from '@/lib/locations';
+import { LocationCombobox } from '@/components/location/location-combobox';
+import { PriceInput } from '@/components/ui/price-input';
 import type { Property, PropertyFilters, PropertyType } from '@/types';
 import { PropertyCard } from '@/components/property/property-card';
 import { Button } from '@/components/ui/button';
@@ -34,6 +37,7 @@ function BrowseInner() {
     q: searchParams.get('q') ?? '',
     propertyType: (searchParams.get('propertyType') as PropertyType) ?? 'ALL',
     neighborhood: searchParams.get('neighborhood') ?? '',
+    city: searchParams.get('city') ?? '',
     sort: 'newest',
     status: 'ALL',
   });
@@ -47,7 +51,6 @@ function BrowseInner() {
   const [mapItems, setMapItems] = useState<Property[]>([]);
   const [mapLoading, setMapLoading] = useState(false);
   const sentinelRef = useRef<HTMLDivElement>(null);
-  const neighborhoods = useMemo(() => listNeighborhoods(), []);
 
   const loadPage = useCallback(
     async (page: number, replace: boolean) => {
@@ -118,7 +121,7 @@ function BrowseInner() {
     (filters.maxPrice ? 1 : 0) +
     (filters.bedrooms !== undefined ? 1 : 0) +
     (filters.bathrooms !== undefined ? 1 : 0) +
-    (filters.neighborhood ? 1 : 0);
+    (filters.neighborhood || filters.city ? 1 : 0);
 
   return (
     <div className="mx-auto max-w-6xl px-4 py-8">
@@ -180,7 +183,7 @@ function BrowseInner() {
               )}
             </Button>
           </SheetTrigger>
-          <SheetContent side="bottom" className="max-h-[85vh] overflow-y-auto rounded-t-3xl px-6 pb-10 pt-4">
+          <SheetContent side="bottom" className="scroll-touch max-h-[85dvh] rounded-t-3xl px-6 pb-10 pt-4">
             <SheetHeader className="px-0 pb-2 text-left">
               <SheetTitle className="text-xl">Filters</SheetTitle>
             </SheetHeader>
@@ -188,22 +191,18 @@ function BrowseInner() {
               <div className="grid grid-cols-2 gap-3">
                 <div className="space-y-1.5">
                   <Label>Min price (ETB)</Label>
-                  <Input
-                    type="number"
-                    inputMode="numeric"
+                  <PriceInput
                     placeholder="0"
-                    value={filters.minPrice ?? ''}
-                    onChange={(e) => setFilter({ minPrice: e.target.value ? Number(e.target.value) : undefined })}
+                    value={filters.minPrice ?? null}
+                    onChange={(v) => setFilter({ minPrice: v ?? undefined })}
                   />
                 </div>
                 <div className="space-y-1.5">
                   <Label>Max price (ETB)</Label>
-                  <Input
-                    type="number"
-                    inputMode="numeric"
+                  <PriceInput
                     placeholder="Any"
-                    value={filters.maxPrice ?? ''}
-                    onChange={(e) => setFilter({ maxPrice: e.target.value ? Number(e.target.value) : undefined })}
+                    value={filters.maxPrice ?? null}
+                    onChange={(v) => setFilter({ maxPrice: v ?? undefined })}
                   />
                 </div>
               </div>
@@ -236,17 +235,21 @@ function BrowseInner() {
                 </div>
               </div>
               <div className="space-y-1.5">
-                <Label>Neighborhood</Label>
-                <Select
-                  value={filters.neighborhood || 'any'}
-                  onValueChange={(v) => setFilter({ neighborhood: v === 'any' ? '' : v })}
-                >
-                  <SelectTrigger><SelectValue /></SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="any">All areas</SelectItem>
-                    {neighborhoods.map((n) => <SelectItem key={n} value={n}>{n}</SelectItem>)}
-                  </SelectContent>
-                </Select>
+                <Label>Location</Label>
+                <LocationCombobox
+                  aria-label="Location filter"
+                  value={filters.neighborhood || filters.city || ''}
+                  options={ALL_LOCATIONS}
+                  placeholder="All areas — search city or neighborhood…"
+                  onChange={(text) => setFilter({ neighborhood: text, city: '' })}
+                  onSelect={(option) =>
+                    setFilter(
+                      option.kind === 'city'
+                        ? { city: option.name, neighborhood: '' }
+                        : { neighborhood: option.name, city: '' },
+                    )
+                  }
+                />
               </div>
               <Button className="w-full" size="lg" onClick={() => document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))}>
                 Show {total} results

@@ -1,5 +1,6 @@
 import Link from 'next/link';
-import { Phone, Mail, MapPin, KeyRound } from 'lucide-react';
+import { Phone, Mail, MapPin } from 'lucide-react';
+import { LogoMark } from '@/components/brand/logo-mark';
 
 const links = [
   { href: '/', label: 'Home' },
@@ -17,7 +18,7 @@ export function Footer() {
         <div className="space-y-3">
           <div className="flex items-center gap-2">
             <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-primary text-primary-foreground">
-              <KeyRound className="h-5 w-5" />
+              <LogoMark className="h-5 w-5" />
             </span>
             <span className="text-xl font-bold text-primary">Menoria</span>
           </div>

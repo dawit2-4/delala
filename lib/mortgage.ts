@@ -83,9 +83,15 @@ export function amortizationByYear(input: MortgageInput): AmortizationYear[] {
   const error = validateMortgageInput(input);
   if (error) throw new Error(error);
 
-  const { monthlyPaymentEtb } = calculateMortgage(input);
   const monthlyRate = input.annualRatePercent / 100 / 12;
   let balance = input.priceEtb - input.downPaymentEtb;
+  // Exact (unrounded) payment so the schedule amortizes to zero;
+  // calculateMortgage rounds only for display.
+  const numberOfPayments = Math.round(input.termYears * 12);
+  const monthlyPaymentEtb =
+    monthlyRate === 0
+      ? balance / numberOfPayments
+      : (balance * monthlyRate) / (1 - Math.pow(1 + monthlyRate, -numberOfPayments));
   const years: AmortizationYear[] = [];
   const totalYears = Math.ceil(input.termYears);
 
@@ -107,4 +113,62 @@ export function amortizationByYear(input: MortgageInput): AmortizationYear[] {
     });
   }
   return years;
+}
+
+/**
+ * Illustrative Ethiopian mortgage presets, based on publicly reported
+ * terms checked December 2026 (see PR/report for sources):
+ * - Most banks ask at least 20% down and lend up to 20 years.
+ * - Commercial Bank of Ethiopia: 14%/year long-term mortgage since
+ *   March 2025; 12%/year for residential condominium schemes
+ *   (20/80, 40/60, 10/90).
+ * - Many private banks charge near 18%/year; e.g. Awash Bank's
+ *   Mortgage Saver scheme expects ~30% equity before lending 70%.
+ * These are starting points for estimation only — NOT bank offers.
+ * Confirm current rate, fees and eligibility with the bank.
+ */
+export interface MortgagePreset {
+  id: string;
+  label: string;
+  note: string;
+  downPercent: number;
+  annualRatePercent: number;
+  termYears: number;
+}
+
+export const ETHIOPIAN_MORTGAGE_PRESETS: MortgagePreset[] = [
+  {
+    id: 'cbe-long-term',
+    label: 'CBE-style long-term',
+    note: '20% down · 14%/yr · 20 years',
+    downPercent: 20,
+    annualRatePercent: 14,
+    termYears: 20,
+  },
+  {
+    id: 'condominium-scheme',
+    label: 'Condominium scheme (20/80)',
+    note: '20% saved upfront · 12%/yr · 20 years',
+    downPercent: 20,
+    annualRatePercent: 12,
+    termYears: 20,
+  },
+  {
+    id: 'private-bank',
+    label: 'Private bank typical',
+    note: '30% down · 18%/yr · 20 years',
+    downPercent: 30,
+    annualRatePercent: 18,
+    termYears: 20,
+  },
+];
+
+/**
+ * Rough income a bank may want to see: Ethiopian lenders commonly cap
+ * total monthly debt payments around 40% of net salary (reported
+ * practice, varies by bank). Illustrative only.
+ */
+export function requiredMonthlyIncomeEtb(monthlyPaymentEtb: number, maxDebtRatio = 0.4): number {
+  if (!Number.isFinite(monthlyPaymentEtb) || monthlyPaymentEtb <= 0 || maxDebtRatio <= 0) return 0;
+  return Math.round(monthlyPaymentEtb / maxDebtRatio);
 }

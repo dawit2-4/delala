@@ -3,7 +3,9 @@
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { Search, MapPin, ChevronRight, Sparkles, Handshake, CalendarCheck, FileText, KeyRound, ShieldCheck, Lock, TrendingUp, ArrowRight } from 'lucide-react';
-import { propertiesApi, insightsApi, listNeighborhoods } from '@/lib/api';
+import { propertiesApi, insightsApi } from '@/lib/api';
+import { ALL_LOCATIONS, type LocationOption } from '@/lib/locations';
+import { LocationCombobox } from '@/components/location/location-combobox';
 import type { Property, MarketObservation } from '@/types';
 import { PropertyCard } from '@/components/property/property-card';
 import { MediaPlaceholder } from '@/components/property/media-placeholder';
@@ -36,8 +38,8 @@ export default function HomePage() {
   const [loading, setLoading] = useState(true);
   const [q, setQ] = useState('');
   const [type, setType] = useState('ALL');
-  const [neighborhood, setNeighborhood] = useState('ALL');
-  const neighborhoods = listNeighborhoods();
+  const [location, setLocation] = useState('');
+  const [locationOption, setLocationOption] = useState<LocationOption | null>(null);
 
   useEffect(() => {
     Promise.all([propertiesApi.featured(), propertiesApi.list({}, 1, 6), insightsApi.all()])
@@ -54,7 +56,8 @@ export default function HomePage() {
     const params = new URLSearchParams();
     if (q) params.set('q', q);
     if (type !== 'ALL') params.set('propertyType', type);
-    if (neighborhood !== 'ALL') params.set('neighborhood', neighborhood);
+    if (locationOption?.kind === 'city') params.set('city', locationOption.name);
+    else if (location.trim()) params.set('neighborhood', location.trim());
     const query = params.toString();
     window.location.href = `/properties${query ? `?${query}` : ''}`;
   }
@@ -115,17 +118,22 @@ export default function HomePage() {
                   ))}
                 </SelectContent>
               </Select>
-              <Select value={neighborhood} onValueChange={setNeighborhood}>
-                <SelectTrigger className="h-12 w-full border-0 bg-white text-foreground sm:w-44">
-                  <SelectValue placeholder="Neighborhood" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="ALL">All areas</SelectItem>
-                  {neighborhoods.map((n) => (
-                    <SelectItem key={n} value={n}>{n}</SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+              <LocationCombobox
+                aria-label="Location"
+                className="w-full sm:w-56"
+                inputClassName="h-12 border-0 bg-white text-foreground placeholder:text-neutral-500"
+                value={location}
+                options={ALL_LOCATIONS}
+                placeholder="City or neighborhood"
+                onChange={(text) => {
+                  setLocation(text);
+                  setLocationOption(null);
+                }}
+                onSelect={(option) => {
+                  setLocation(option.name);
+                  setLocationOption(option);
+                }}
+              />
               <Button size="lg" onClick={search} className="h-12 bg-primary hover:bg-primary-dark">
                 <Search className="mr-1 h-4 w-4" /> Search
               </Button>

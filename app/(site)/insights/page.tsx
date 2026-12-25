@@ -10,6 +10,8 @@ import { MediaPlaceholder } from '@/components/property/media-placeholder';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { ALL_LOCATIONS } from '@/lib/locations';
+import { LocationCombobox } from '@/components/location/location-combobox';
 import { Textarea } from '@/components/ui/textarea';
 import { Label } from '@/components/ui/label';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui/dialog';
@@ -216,7 +218,7 @@ export default function InsightsPage() {
           <div className="space-y-4">
             <div className="space-y-1.5">
               <Label>Neighborhood</Label>
-              <Input value={form.neighborhood} onChange={(e) => setForm({ ...form, neighborhood: e.target.value })} placeholder="e.g. Bole" />
+              <LocationCombobox aria-label="Neighborhood" value={form.neighborhood} options={ALL_LOCATIONS} onChange={(neighborhood) => setForm({ ...form, neighborhood })} placeholder="e.g. Bole" />
             </div>
             <div className="space-y-1.5">
               <Label>Title</Label>

@@ -4,7 +4,7 @@ import { MortgageCalculator } from '@/components/calculator/mortgage-calculator'
 export const metadata: Metadata = {
   title: 'Mortgage Calculator — Menoria',
   description:
-    'Estimate your monthly mortgage payment in Ethiopian Birr: home price, down payment, interest rate and term.',
+    'Estimate your monthly mortgage payment in Ethiopian Birr with Ethiopian bank presets: down payment, interest rate and term.',
 };
 
 export default function CalculatorPage() {
@@ -13,8 +13,8 @@ export default function CalculatorPage() {
       <div className="mb-6">
         <h1 className="text-2xl font-bold sm:text-3xl">Mortgage Calculator</h1>
         <p className="mt-1 text-sm text-muted-foreground">
-          Work out what a home would cost you each month. Adjust the price, down payment, rate and
-          term — the estimate updates as you type.
+          Work out what a home would cost you each month, with presets based on Ethiopian bank
+          terms (down payment, rate, term). Adjust anything — the estimate updates as you type.
         </p>
       </div>
       <MortgageCalculator hideHeading />
